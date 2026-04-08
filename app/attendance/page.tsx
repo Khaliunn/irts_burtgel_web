@@ -12,7 +12,6 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -29,25 +28,21 @@ import {
   getStudentsByClass,
   addAttendanceRecord,
   type ClassInfo,
+  type Student,
   type UnrecognizedFace,
 } from "@/lib/storage";
 import { savePhoto } from "@/lib/db";
-import { loadFaceApi, getFaceApi } from "@/lib/face-api-loader";
 import {
-  detectFaces,
-  matchFaces,
+  recognizeAttendance,
   cropFace,
+  checkFaceCoreHealth,
   type RecognitionResult,
 } from "@/lib/face-recognition";
 
 export default function AttendancePage() {
   const [classes, setClasses] = useState<ClassInfo[]>([]);
   const [selectedClassId, setSelectedClassId] = useState("");
-  const [classStudents, setClassStudents] = useState<any[]>([]);
-  const [faceApiReady, setFaceApiReady] = useState(false);
-  const [faceApiLoading, setFaceApiLoading] = useState(false);
-  const [loadingStage, setLoadingStage] = useState("");
-  const [loadingProgress, setLoadingProgress] = useState(0);
+  const [classStudents, setClassStudents] = useState<Student[]>([]);
   const [processing, setProcessing] = useState(false);
   const [results, setResults] = useState<RecognitionResult[] | null>(null);
   const [unrecognizedFaces, setUnrecognizedFaces] = useState<
@@ -71,51 +66,24 @@ export default function AttendancePage() {
     }
   }, [selectedClassId]);
 
-  const initFaceApi = useCallback(async () => {
-    if (faceApiReady) return;
-    setFaceApiLoading(true);
-    setLoadingProgress(0);
-    try {
-      await loadFaceApi((stage) => {
-        setLoadingStage(stage);
-        setLoadingProgress((prev) => Math.min(prev + 25, 95));
-      });
-      setFaceApiReady(true);
-      setLoadingProgress(100);
-    } catch {
-      toast.error("Нүүр таних загвар ачаалж чадсангүй");
-    } finally {
-      setFaceApiLoading(false);
-    }
-  }, [faceApiReady]);
-
-  // Draw face detection overlay
   const drawOverlay = useCallback(
-    (
-      img: HTMLImageElement,
-      recognitionResults: RecognitionResult[]
-    ) => {
+    (img: HTMLImageElement, recognitionResults: RecognitionResult[]) => {
       const canvas = canvasOverlayRef.current;
       if (!canvas) return;
 
-      const faceapi = getFaceApi();
-      if (!faceapi) return;
-
-      canvas.width = img.width;
-      canvas.height = img.height;
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
       const ctx = canvas.getContext("2d")!;
       ctx.drawImage(img, 0, 0);
 
       for (const result of recognitionResults) {
-        const box = result.face.detection.box;
+        const box = result.face.bbox;
         const isRecognized = result.student !== null;
 
-        // Draw box
         ctx.strokeStyle = isRecognized ? "#22c55e" : "#eab308";
         ctx.lineWidth = 3;
         ctx.strokeRect(box.x, box.y, box.width, box.height);
 
-        // Draw label background
         const label = result.label;
         ctx.font = "bold 16px sans-serif";
         const textWidth = ctx.measureText(label).width;
@@ -136,6 +104,12 @@ export default function AttendancePage() {
     []
   );
 
+  useEffect(() => {
+    if (capturedImageElement && results?.length) {
+      drawOverlay(capturedImageElement, results);
+    }
+  }, [capturedImageElement, results, drawOverlay]);
+
   const handleCapture = useCallback(
     async (blob: Blob, img: HTMLImageElement) => {
       setCapturedBlob(blob);
@@ -152,41 +126,40 @@ export default function AttendancePage() {
       setSaved(false);
 
       try {
-        if (!faceApiReady) await initFaceApi();
+        const coreOk = await checkFaceCoreHealth();
+        if (!coreOk) {
+          toast.error(
+            "Нүүр таних сервер ажиллахгүй байна. face_recognition_core API (жишээ нь порт 8000) асаана уу."
+          );
+          setProcessing(false);
+          return;
+        }
 
-        // Detect all faces
-        const faces = await detectFaces(img);
-        if (faces.length === 0) {
+        const students = await getStudentsByClass(selectedClassId);
+        const matchResults = await recognizeAttendance(blob, students);
+
+        if (matchResults.length === 0) {
           toast.error("Зургаас нүүр олдсонгүй. Дахин оролдоно уу.");
           setProcessing(false);
           return;
         }
 
-        // Match faces against registered students
-        const matchResults = await matchFaces(faces, 0.6);
         setResults(matchResults);
 
-        // Draw overlay
-        drawOverlay(img, matchResults);
-
-        // Crop and save unrecognized faces
         const unknown: UnrecognizedFace[] = [];
         for (const result of matchResults) {
           if (result.student === null) {
-            const cropBlob = await cropFace(img, result.face.detection);
+            const cropBlob = await cropFace(img, result.face.bbox);
             const cropKey = `unrecognized-${crypto.randomUUID()}`;
             await savePhoto(cropKey, cropBlob);
-            unknown.push({
-              descriptor: Array.from(result.face.descriptor),
-              cropKey,
-            });
+            unknown.push({ cropKey });
           }
         }
         setUnrecognizedFaces(unknown);
 
         const recognized = matchResults.filter((r) => r.student !== null);
         toast.success(
-          `${faces.length} нүүр олдлоо, ${recognized.length} танигдлаа`
+          `${matchResults.length} нүүр олдлоо, ${recognized.length} танигдлаа`
         );
       } catch (err) {
         toast.error("Нүүр таних үед алдаа гарлаа");
@@ -195,7 +168,7 @@ export default function AttendancePage() {
         setProcessing(false);
       }
     },
-    [selectedClassId, faceApiReady, initFaceApi, drawOverlay]
+    [selectedClassId]
   );
 
   const handleSaveAttendance = async () => {
@@ -205,10 +178,8 @@ export default function AttendancePage() {
       .filter((r) => r.student !== null)
       .map((r) => r.student!.id);
 
-    // Deduplicate
     const uniquePresentIds = [...new Set(presentIds)];
 
-    // Save group photo
     let photoKey = "";
     if (capturedBlob) {
       photoKey = `attendance-${crypto.randomUUID()}`;
@@ -249,26 +220,9 @@ export default function AttendancePage() {
           Ирц бүртгэх
         </h1>
         <p className="text-sm text-muted-foreground">
-          Зураг авч AI-аар сурагчдыг танин ирцийг бүртгэх
+          Зураг авч AI-аар сурагчдыг танин ирцийг бүртгэх (face_recognition_core)
         </p>
       </div>
-
-      {/* Face-api loading */}
-      {faceApiLoading && (
-        <Card className="border-primary/20 bg-primary/5">
-          <CardContent className="py-4">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                <p className="text-sm font-medium text-foreground">
-                  {loadingStage}
-                </p>
-              </div>
-              <Progress value={loadingProgress} className="h-2" />
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       {/* Class selector */}
       <Card>
@@ -320,18 +274,15 @@ export default function AttendancePage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
-            {/* Camera Capture - always visible */}
             {!capturedImageElement && (
               <CameraCapture
                 onCapture={(blob, img) => {
-                  initFaceApi();
                   handleCapture(blob, img);
                 }}
                 showPreview={false}
               />
             )}
 
-            {/* Processing indicator */}
             {processing && (
               <div className="flex flex-col items-center gap-3 py-8">
                 <ScanFace className="h-12 w-12 animate-pulse text-primary" />
@@ -344,7 +295,6 @@ export default function AttendancePage() {
               </div>
             )}
 
-            {/* Captured image with detection results */}
             {capturedImageElement && (
               <div className="flex flex-col gap-4">
                 <div className="relative overflow-hidden rounded-lg border border-border">
@@ -355,30 +305,23 @@ export default function AttendancePage() {
                   />
                 </div>
 
-                {/* Results */}
                 {results && <AttendanceResult results={results} />}
 
-                {/* Unrecognized faces */}
                 {unrecognizedFaces.length > 0 && (
                   <UnrecognizedFaces
                     faces={unrecognizedFaces}
                     classId={selectedClassId}
                     onResolved={() => {
-                      // Re-run matching after linking a face
-                      if (capturedImageElement) {
-                        handleCapture(capturedBlob!, capturedImageElement);
+                      if (capturedImageElement && capturedBlob) {
+                        handleCapture(capturedBlob, capturedImageElement);
                       }
                     }}
                   />
                 )}
 
-                {/* Save / Reset */}
                 <div className="flex flex-wrap gap-3">
                   {!saved ? (
-                    <Button
-                      onClick={handleSaveAttendance}
-                      className="gap-2"
-                    >
+                    <Button onClick={handleSaveAttendance} className="gap-2">
                       <Save className="h-4 w-4" />
                       Ирц хадгалах
                     </Button>
@@ -400,7 +343,6 @@ export default function AttendancePage() {
         </Card>
       )}
 
-      {/* No class selected message */}
       {!selectedClassId && classes.length > 0 && (
         <Card>
           <CardContent className="flex flex-col items-center gap-2 py-12">

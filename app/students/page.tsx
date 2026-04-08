@@ -44,7 +44,6 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import { CameraCapture } from "@/components/camera-capture";
 import {
@@ -55,13 +54,16 @@ import {
   getStudentsByClass,
   addStudent,
   deleteStudent,
-  addDescriptorToStudent,
+  addPhotoKeyToStudent,
   type ClassInfo,
   type Student,
 } from "@/lib/storage";
 import { savePhoto, getPhotoURL } from "@/lib/db";
-import { loadFaceApi } from "@/lib/face-api-loader";
-import { extractSingleDescriptor } from "@/lib/face-recognition";
+import {
+  checkFaceCoreHealth,
+  registerFaceForStudent,
+  deleteFaceIdentity,
+} from "@/lib/face-recognition";
 
 export default function StudentsPage() {
   const [classes, setClasses] = useState<ClassInfo[]>([]);
@@ -77,11 +79,6 @@ export default function StudentsPage() {
   const [capturedImg, setCapturedImg] = useState<HTMLImageElement | null>(null);
   const [addStudentOpen, setAddStudentOpen] = useState(false);
 
-  // Face-api loading
-  const [faceApiLoading, setFaceApiLoading] = useState(false);
-  const [faceApiReady, setFaceApiReady] = useState(false);
-  const [loadingStage, setLoadingStage] = useState("");
-  const [loadingProgress, setLoadingProgress] = useState(0);
   const [processing, setProcessing] = useState(false);
 
   // Student photos
@@ -132,25 +129,6 @@ export default function StudentsPage() {
     refreshStudents();
   }, [refreshStudents]);
 
-  // Load face-api
-  const initFaceApi = useCallback(async () => {
-    if (faceApiReady) return;
-    setFaceApiLoading(true);
-    setLoadingProgress(0);
-    try {
-      await loadFaceApi((stage) => {
-        setLoadingStage(stage);
-        setLoadingProgress((prev) => Math.min(prev + 25, 95));
-      });
-      setFaceApiReady(true);
-      setLoadingProgress(100);
-    } catch {
-      toast.error("Нүүр таних загвар ачаалж чадсангүй");
-    } finally {
-      setFaceApiLoading(false);
-    }
-  }, [faceApiReady]);
-
   // Class management
   const handleAddClass = async () => {
     if (!newClassName.trim()) return;
@@ -182,6 +160,14 @@ export default function StudentsPage() {
 
   const handleDeleteClass = async (cls: ClassInfo) => {
     try {
+      const inClass = await getStudentsByClass(cls.id);
+      for (const s of inClass) {
+        try {
+          await deleteFaceIdentity(s.id);
+        } catch (e) {
+          console.warn("MODEL_API identity устгахад алдаа:", e);
+        }
+      }
       await deleteClass(cls.id);
       if (selectedClassId === cls.id) setSelectedClassId("");
       await refreshClasses();
@@ -203,28 +189,26 @@ export default function StudentsPage() {
 
     setProcessing(true);
     try {
-      if (!faceApiReady) await initFaceApi();
-
-      const descriptor = await extractSingleDescriptor(capturedImg);
-      if (!descriptor) {
+      const coreOk = await checkFaceCoreHealth();
+      if (!coreOk) {
         toast.error(
-          "Зургаас нүүр олдсонгүй. Нүүр тод харагдах зураг авна уу."
+          "Нүүр таних сервер ажиллахгүй байна. MODEL_API асаана уу."
         );
         setProcessing(false);
         return;
       }
 
       const photoKey = `student-${crypto.randomUUID()}`;
-      // Upload to ImgBB and get URL
-      // We ignore the key argument effectively in implementation but pass it anyway or empty string
       const photoUrl = await savePhoto(photoKey, capturedBlob);
 
-      await addStudent(
+      const created = await addStudent(
         newStudentName.trim(),
         selectedClassId,
-        [Array.from(descriptor)],
-        [photoUrl] // Store URL instead of key
+        [],
+        [photoUrl]
       );
+
+      await registerFaceForStudent(capturedBlob, created.id);
 
       setNewStudentName("");
       setCapturedBlob(null);
@@ -243,6 +227,11 @@ export default function StudentsPage() {
 
   const handleDeleteStudent = async (student: Student) => {
     try {
+      try {
+        await deleteFaceIdentity(student.id);
+      } catch (e) {
+        console.warn("MODEL_API identity устгахад алдаа:", e);
+      }
       await deleteStudent(student.id);
       await refreshStudents();
       await refreshClasses();
@@ -261,11 +250,11 @@ export default function StudentsPage() {
     if (!fineTuneStudentId) return;
     setProcessing(true);
     try {
-      if (!faceApiReady) await initFaceApi();
-
-      const descriptor = await extractSingleDescriptor(img);
-      if (!descriptor) {
-        toast.error("Зургаас нүүр олдсонгүй");
+      const coreOk = await checkFaceCoreHealth();
+      if (!coreOk) {
+        toast.error(
+          "Нүүр таних сервер ажиллахгүй байна. MODEL_API асаана уу."
+        );
         setProcessing(false);
         return;
       }
@@ -273,11 +262,8 @@ export default function StudentsPage() {
       const photoKey = `student-${crypto.randomUUID()}`;
       const photoUrl = await savePhoto(photoKey, blob);
 
-      await addDescriptorToStudent(
-        fineTuneStudentId,
-        Array.from(descriptor),
-        photoUrl
-      );
+      await addPhotoKeyToStudent(fineTuneStudentId, photoUrl);
+      await registerFaceForStudent(blob, fineTuneStudentId);
 
       const student = students.find((s) => s.id === fineTuneStudentId);
       setFineTuneStudentId(null);
@@ -302,26 +288,9 @@ export default function StudentsPage() {
           Сурагчдын бүртгэл
         </h1>
         <p className="text-sm text-muted-foreground">
-          Анги, сурагчдыг бүртгэх, нүүр таних зураг оруулах
+          Анги, сурагчдыг бүртгэх
         </p>
       </div>
-
-      {/* Face-api loading indicator */}
-      {faceApiLoading && (
-        <Card className="border-primary/20 bg-primary/5">
-          <CardContent className="py-4">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                <p className="text-sm font-medium text-foreground">
-                  {loadingStage}
-                </p>
-              </div>
-              <Progress value={loadingProgress} className="h-2" />
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       <Tabs defaultValue="students" className="w-full">
         <TabsList className="grid w-full grid-cols-2 sm:w-auto sm:grid-cols-none sm:flex">
@@ -363,7 +332,6 @@ export default function StudentsPage() {
                   <Button
                     className="gap-2"
                     onClick={() => {
-                      initFaceApi();
                       setAddStudentOpen(true);
                     }}
                   >
@@ -477,7 +445,7 @@ export default function StudentsPage() {
                           className="text-xs bg-primary/10 text-primary"
                         >
                           <ScanFace className="mr-1 h-3 w-3" />
-                          {student.descriptors.length} зураг
+                          {(student.photoKeys?.length ?? 0)} зураг
                         </Badge>
                       </div>
                       <div className="mt-2 flex gap-1">
@@ -493,7 +461,6 @@ export default function StudentsPage() {
                               variant="ghost"
                               size="sm"
                               className="h-7 gap-1 px-2 text-xs"
-                              onClick={() => initFaceApi()}
                             >
                               <ImagePlus className="h-3 w-3" />
                               Зураг нэмэх

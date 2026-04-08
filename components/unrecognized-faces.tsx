@@ -24,13 +24,13 @@ import { toast } from "sonner";
 import {
   getStudentsByClass,
   addStudent,
-  addDescriptorToStudent,
+  addPhotoKeyToStudent,
   type Student,
 } from "@/lib/storage";
-import { savePhoto, getPhotoURL } from "@/lib/db";
+import { getPhotoURL, getPhoto } from "@/lib/db";
+import { registerFaceForStudent } from "@/lib/face-recognition";
 
 interface UnrecognizedFaceData {
-  descriptor: number[];
   cropKey: string;
 }
 
@@ -48,13 +48,11 @@ export function UnrecognizedFaces({
   const [faceUrls, setFaceUrls] = useState<Record<string, string>>({});
   const [students, setStudents] = useState<Student[]>([]);
 
-  // Link to existing student
   const [linkingFace, setLinkingFace] = useState<UnrecognizedFaceData | null>(
     null
   );
   const [selectedStudentId, setSelectedStudentId] = useState("");
 
-  // Add as new student
   const [addingFace, setAddingFace] = useState<UnrecognizedFaceData | null>(
     null
   );
@@ -73,11 +71,13 @@ export function UnrecognizedFaces({
     if (!linkingFace || !selectedStudentId) return;
     setProcessing(true);
     try {
-      await addDescriptorToStudent(
-        selectedStudentId,
-        linkingFace.descriptor,
-        linkingFace.cropKey
-      );
+      const blob = await getPhoto(linkingFace.cropKey);
+      if (!blob) {
+        toast.error("Зургийг татаж чадсангүй");
+        return;
+      }
+      await registerFaceForStudent(blob, selectedStudentId);
+      await addPhotoKeyToStudent(selectedStudentId, linkingFace.cropKey);
       const student = students.find((s) => s.id === selectedStudentId);
       toast.success(
         `Нүүрийг "${student?.name}" сурагчтай холболоо. Дараа илүү сайн танина.`
@@ -96,7 +96,18 @@ export function UnrecognizedFaces({
     if (!addingFace || !newName.trim()) return;
     setProcessing(true);
     try {
-      await addStudent(newName.trim(), classId, [addingFace.descriptor], [addingFace.cropKey]);
+      const blob = await getPhoto(addingFace.cropKey);
+      if (!blob) {
+        toast.error("Зургийг татаж чадсангүй");
+        return;
+      }
+      const newStudent = await addStudent(
+        newName.trim(),
+        classId,
+        [],
+        [addingFace.cropKey]
+      );
+      await registerFaceForStudent(blob, newStudent.id);
       toast.success(`"${newName.trim()}" шинэ сурагч бүртгэлээ`);
       setAddingFace(null);
       setNewName("");
@@ -172,7 +183,6 @@ export function UnrecognizedFaces({
         ))}
       </div>
 
-      {/* Link to existing student dialog */}
       <Dialog
         open={!!linkingFace}
         onOpenChange={(open) => !open && setLinkingFace(null)}
@@ -218,7 +228,6 @@ export function UnrecognizedFaces({
         </DialogContent>
       </Dialog>
 
-      {/* Add as new student dialog */}
       <Dialog
         open={!!addingFace}
         onOpenChange={(open) => !open && setAddingFace(null)}

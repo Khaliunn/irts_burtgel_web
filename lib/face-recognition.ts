@@ -1,145 +1,196 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { Student } from "./storage";
 
-import { getFaceApi } from "./face-api-loader";
-import { getStudents, type Student } from "./storage";
+const FACE_API = "/api/face";
 
-export interface DetectedFace {
-  detection: any;
-  descriptor: Float32Array;
-  landmarks: any;
+/** Bounding box in image pixel coordinates (same as face_recognition_core bbox). */
+export interface FaceBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface RecognizedFace {
+  bbox: FaceBox;
+  /** ArcFace similarity for the assigned identity (0–1). */
+  confidence: number;
 }
 
 export interface RecognitionResult {
-  face: DetectedFace;
+  face: RecognizedFace;
   student: Student | null;
+  /** Нийцтэй байдлын хувь харуулахад: `1 - confidence` (face-api-тай ижил томьёо). */
   distance: number;
   label: string;
 }
 
-/**
- * Detect all faces in an image/canvas element and return descriptors
- */
-export async function detectFaces(
-  input: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement
-): Promise<DetectedFace[]> {
-  const faceapi = getFaceApi();
-  if (!faceapi) throw new Error("face-api.js ачаалагдаагүй байна");
-
-  const detections = await faceapi
-    .detectAllFaces(input)
-    .withFaceLandmarks()
-    .withFaceDescriptors();
-
-  return detections.map((d: any) => ({
-    detection: d.detection,
-    descriptor: d.descriptor,
-    landmarks: d.alignedRect,
-  }));
+interface CoreFaceRow {
+  bbox: [number, number, number, number];
+  identity: string;
+  confidence: number;
 }
 
-/**
- * Create labeled face descriptors from stored students
- */
-export async function createLabeledDescriptors(
-  students?: Student[]
-): Promise<any[]> {
-  const faceapi = getFaceApi();
-  if (!faceapi) return [];
+interface CoreRecognizeResponse {
+  results?: CoreFaceRow[];
+  threshold?: number;
+  count?: number;
+  detail?: string;
+  error?: string;
+}
 
-  const allStudents = students || await getStudents();
-  const labeled: any[] = [];
+function bboxFromCore(b: [number, number, number, number]): FaceBox {
+  const [x1, y1, x2, y2] = b;
+  return {
+    x: x1,
+    y: y1,
+    width: Math.max(0, x2 - x1),
+    height: Math.max(0, y2 - y1),
+  };
+}
 
-  for (const student of allStudents) {
-    if (student.descriptors.length === 0) continue;
-    const descriptors = student.descriptors.map(
-      (d) => new Float32Array(d)
-    );
-    labeled.push(
-      new faceapi.LabeledFaceDescriptors(student.id, descriptors)
-    );
+export async function checkFaceCoreHealth(): Promise<boolean> {
+  try {
+    const res = await fetch(`${FACE_API}/health`, { cache: "no-store" });
+    return res.ok;
+  } catch {
+    return false;
   }
-
-  return labeled;
 }
 
 /**
- * Match detected faces against known students
+ * Зургийг face_recognition_core (FastAPI) руу илгээж, сурагчдаар тааруулна.
+ * Сервер дээрх итгэл үнэмшил нь сурагчийн Firebase id-аар бүртгэгдсэн embedding-тэй харьцуулна.
  */
-export async function matchFaces(
-  detectedFaces: DetectedFace[],
-  threshold = 0.6
+export async function recognizeAttendance(
+  imageBlob: Blob,
+  classStudents: Student[]
 ): Promise<RecognitionResult[]> {
-  const faceapi = getFaceApi();
-  if (!faceapi) return [];
+  const fd = new FormData();
+  fd.append("file", imageBlob, "capture.jpg");
 
-  const labeled = await createLabeledDescriptors();
-  if (labeled.length === 0) {
-    // No students registered yet, all faces are unknown
-    return detectedFaces.map((face) => ({
-      face,
-      student: null,
-      distance: 1,
-      label: "unknown",
-    }));
+  const res = await fetch(`${FACE_API}/recognize`, {
+    method: "POST",
+    body: fd,
+  });
+
+  const data = (await res.json()) as CoreRecognizeResponse;
+  if (!res.ok) {
+    const detail = data.detail;
+    const detailStr = Array.isArray(detail)
+      ? detail.map((d) => String(d)).join("; ")
+      : typeof detail === "string"
+        ? detail
+        : "";
+    const msg =
+      detailStr || data.error || `recognize алдаа (${res.status})`;
+    throw new Error(msg);
   }
 
-  const matcher = new faceapi.FaceMatcher(labeled, threshold);
-  const students = await getStudents();
+  const rows = data.results ?? [];
+  const byId = new Map(classStudents.map((s) => [s.id, s]));
 
-  return detectedFaces.map((face) => {
-    const match = matcher.findBestMatch(face.descriptor);
-    const student =
-      match.label !== "unknown"
-        ? students.find((s) => s.id === match.label) || null
-        : null;
+  return rows.map((row) => {
+    const bbox = bboxFromCore(row.bbox);
+    const id = row.identity?.trim() ?? "";
+    const known = id && id !== "Unknown" && byId.has(id);
+    const student = known ? byId.get(id)! : null;
+    const confidence = Number(row.confidence) || 0;
+    const distance = 1 - confidence;
 
     return {
-      face,
+      face: { bbox, confidence },
       student,
-      distance: match.distance,
+      distance,
       label: student ? student.name : "Танигдаагүй",
     };
   });
 }
 
-/**
- * Extract a single face descriptor from an image
- */
-export async function extractSingleDescriptor(
-  input: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement
-): Promise<Float32Array | null> {
-  const faceapi = getFaceApi();
-  if (!faceapi) return null;
+export async function registerFaceForStudent(
+  imageBlob: Blob,
+  studentId: string,
+  bbox?: [number, number, number, number]
+): Promise<void> {
+  const fd = new FormData();
+  fd.append("file", imageBlob, "face.jpg");
+  fd.append("name", studentId);
+  if (bbox) {
+    fd.append("x1", String(bbox[0]));
+    fd.append("y1", String(bbox[1]));
+    fd.append("x2", String(bbox[2]));
+    fd.append("y2", String(bbox[3]));
+  }
 
-  const detection = await faceapi
-    .detectSingleFace(input)
-    .withFaceLandmarks()
-    .withFaceDescriptor();
+  const res = await fetch(`${FACE_API}/register`, {
+    method: "POST",
+    body: fd,
+  });
 
-  return detection?.descriptor ?? null;
+  const data = (await res.json().catch(() => ({}))) as {
+    detail?: string | unknown[];
+    message?: string;
+  };
+  if (!res.ok) {
+    const detail = data.detail;
+    const detailStr = Array.isArray(detail)
+      ? detail.map((d) => String(d)).join("; ")
+      : typeof detail === "string"
+        ? detail
+        : "";
+    const msg = detailStr || `Бүртгэл амжилтгүй (${res.status})`;
+    throw new Error(msg);
+  }
+}
+
+export async function deleteFaceIdentity(studentId: string): Promise<void> {
+  const res = await fetch(
+    `${FACE_API}/identity/${encodeURIComponent(studentId)}`,
+    { method: "DELETE" }
+  );
+  if (!res.ok && res.status !== 404) {
+    const data = await res.json().catch(() => ({})) as { detail?: string };
+    const msg =
+      typeof data.detail === "string" ? data.detail : `Устгах алдаа (${res.status})`;
+    throw new Error(msg);
+  }
 }
 
 /**
- * Crop a detected face from a canvas/image and return as Blob
+ * Танигдаагүй нүүр эсвэл бүлгийн зурагнаас crop хийх (bbox нь зургийн натурал хэмжээнд).
  */
 export async function cropFace(
   source: HTMLCanvasElement | HTMLImageElement,
-  detection: any,
+  bbox: FaceBox,
   padding = 40
 ): Promise<Blob> {
-  const box = detection.box || detection;
-  const canvas = document.createElement("canvas");
-  const x = Math.max(0, box.x - padding);
-  const y = Math.max(0, box.y - padding);
-  const w = Math.min(box.width + padding * 2, (source as any).width - x);
-  const h = Math.min(box.height + padding * 2, (source as any).height - y);
+  const natW =
+    source instanceof HTMLImageElement
+      ? source.naturalWidth
+      : source.width;
+  const natH =
+    source instanceof HTMLImageElement
+      ? source.naturalHeight
+      : source.height;
 
+  const x = Math.max(0, bbox.x - padding);
+  const y = Math.max(0, bbox.y - padding);
+  const w = Math.min(bbox.width + padding * 2, natW - x);
+  const h = Math.min(bbox.height + padding * 2, natH - y);
+
+  const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
   ctx.drawImage(source, x, y, w, h, 0, 0, w, h);
 
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob!), "image/jpeg", 0.9);
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("Crop амжилтгүй"));
+      },
+      "image/jpeg",
+      0.9
+    );
   });
 }

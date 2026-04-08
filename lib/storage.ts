@@ -28,7 +28,8 @@ export interface Student {
 }
 
 export interface UnrecognizedFace {
-  descriptor: number[];
+  /** Хуучин face-api embedding; face_recognition_core ашиглахад хоосон байж болно. */
+  descriptor?: number[];
   cropKey: string;
 }
 
@@ -182,6 +183,18 @@ export async function updateStudent(id: string, updates: Partial<Student>): Prom
   }
 
   await updateDoc(studentRef, dataToSave);
+}
+
+export async function addPhotoKeyToStudent(
+  studentId: string,
+  photoKey: string
+): Promise<void> {
+  const studentRef = doc(db, STUDENTS_COLLECTION, studentId);
+  const studentSnap = await getDoc(studentRef);
+  if (!studentSnap.exists()) return;
+  const data = studentSnap.data();
+  const photoKeys = data.photoKeys || [];
+  await updateDoc(studentRef, { photoKeys: [...photoKeys, photoKey] });
 }
 
 export async function addDescriptorToStudent(
