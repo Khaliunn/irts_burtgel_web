@@ -6,6 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Upload, ThumbsUp, ThumbsDown, ChevronDown, ChevronUp, Brain, Gauge } from "lucide-react";
+import { toast } from "sonner";
+
+const FACE_API = "/api/face";
 
 interface TopKCandidate {
   name: string;
@@ -121,7 +124,7 @@ export function FaceRecognizer() {
       const formData = new FormData();
       formData.append("file", selectedFile);
 
-      const res = await fetch("http://localhost:8000/recognize", {
+      const res = await fetch(`${FACE_API}/recognize`, {
         method: "POST",
         body: formData,
       });
@@ -151,7 +154,7 @@ export function FaceRecognizer() {
     const face = faces[index];
     setFeedbackLoading(prev => ({ ...prev, [index]: true }));
     try {
-      const res = await fetch("http://localhost:8000/feedback", {
+      const res = await fetch(`${FACE_API}/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ correct, confidence: face.confidence }),
@@ -188,7 +191,7 @@ export function FaceRecognizer() {
       formData.append("x2", String(x2));
       formData.append("y2", String(y2));
 
-      const res = await fetch("http://localhost:8000/register", {
+      const res = await fetch(`${FACE_API}/register`, {
         method: "POST",
         body: formData,
       });
@@ -202,7 +205,7 @@ export function FaceRecognizer() {
         setError(data.error);
       } else {
         // Success, re-run recognition to see the updated identity
-        alert(`Successfully registered as ${name.trim()}`);
+        toast.success(`Амжилттай бүртгэгдлээ: ${name.trim()}`);
         setFaceNames(prev => {
           const next = { ...prev };
           delete next[index];

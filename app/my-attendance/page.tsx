@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import {
   CalendarCheck,
   CalendarDays,
@@ -10,7 +10,10 @@ import {
   BookOpen,
   GraduationCap,
   AlertCircle,
+  Loader2,
+  Smartphone,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,10 +40,19 @@ import {
   getClasses,
   getStudentById,
   getStudents,
+  addPhotoKeyToStudent,
+  recordStudentSelfieAttendance,
   type AttendanceRecord,
   type ClassInfo,
   type Student,
 } from "@/lib/storage";
+import { savePhoto } from "@/lib/db";
+import { CameraCapture } from "@/components/camera-capture";
+import {
+  checkFaceCoreHealth,
+  verifySelfieMatchesStudent,
+  registerFaceForStudent,
+} from "@/lib/face-recognition";
 
 export default function MyAttendancePage() {
   const { user } = useAuth();
@@ -53,37 +65,163 @@ export default function MyAttendancePage() {
   const [matchedStudentId, setMatchedStudentId] = useState<string | null>(null);
   const [manualStudentId, setManualStudentId] = useState("");
   const [allStudents, setAllStudents] = useState<Student[]>([]);
+  const [dataRefreshKey, setDataRefreshKey] = useState(0);
+  const [selfieProcessing, setSelfieProcessing] = useState(false);
+  const [pendingSelfieBlob, setPendingSelfieBlob] = useState<Blob | null>(null);
 
   useEffect(() => {
     if (!user) return;
 
-    const allClasses = getClasses();
-    setClasses(allClasses);
+    let cancelled = false;
 
-    const allRecs = getAttendanceRecords().sort(
-      (a, b) =>
-        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-    );
-    setRecords(allRecs);
+    (async () => {
+      try {
+        const [allClasses, rawRecs, students] = await Promise.all([
+          getClasses(),
+          getAttendanceRecords(),
+          getStudents(),
+        ]);
+        if (cancelled) return;
 
-    // Try to find linked student
-    if (user.studentId) {
-      const student = getStudentById(user.studentId);
-      setLinkedStudent(student || null);
-      setMatchedStudentId(user.studentId);
-    } else {
-      // Try matching by name
-      const students = getStudents();
-      setAllStudents(students);
-      const nameMatch = students.find(
-        (s) => s.name.toLowerCase() === user.name.toLowerCase()
-      );
-      if (nameMatch) {
-        setMatchedStudentId(nameMatch.id);
-        setLinkedStudent(nameMatch);
+        setClasses(allClasses);
+        const allRecs = [...rawRecs].sort(
+          (a, b) =>
+            new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        );
+        setRecords(allRecs);
+        setAllStudents(students);
+
+        if (user.studentId) {
+          const student = await getStudentById(user.studentId);
+          if (cancelled) return;
+          setLinkedStudent(student || null);
+          setMatchedStudentId(user.studentId);
+        } else {
+          const nameMatch = students.find(
+            (s) => s.name.toLowerCase() === user.name.toLowerCase()
+          );
+          if (nameMatch) {
+            setMatchedStudentId(nameMatch.id);
+            setLinkedStudent(nameMatch);
+          } else {
+            setMatchedStudentId(null);
+            setLinkedStudent(null);
+          }
+        }
+      } catch (e) {
+        console.error(e);
       }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, dataRefreshKey]);
+
+  const handleSelfieCapture = useCallback(
+    async (blob: Blob) => {
+      setPendingSelfieBlob(null);
+      const sid = matchedStudentId || manualStudentId;
+      let studentRow: Student | null = linkedStudent;
+      if (!sid) {
+        toast.error("Эхлээд өөрийгөө сурагчийн жагсаалтаас сонгоно уу.");
+        return;
+      }
+      if (!studentRow || studentRow.id !== sid) {
+        studentRow = (await getStudentById(sid)) ?? null;
+      }
+      if (!studentRow?.classId) {
+        toast.error("Таны ангийн мэдээлэл олдсонгүй. Багшид холбогдоно уу.");
+        return;
+      }
+
+      const coreOk = await checkFaceCoreHealth();
+      if (!coreOk) {
+        toast.error(
+          "Нүүр таних сервер ажиллахгүй байна. face_recognition_core API асаана уу."
+        );
+        return;
+      }
+
+      setSelfieProcessing(true);
+      try {
+        const verified = await verifySelfieMatchesStudent(blob, studentRow);
+        if (!verified.ok) {
+          setPendingSelfieBlob(blob);
+          toast.message(verified.reason, {
+            description:
+              "Та «Загварт нэмж ирц өгөх» товчоор энэ зургийг AI загварт нэмж, өнөөдрийн ирцийг бүртгүүлж болно.",
+          });
+          return;
+        }
+
+        const photoKey = `selfie-${crypto.randomUUID()}`;
+        const photoUrl = await savePhoto(photoKey, blob);
+        await recordStudentSelfieAttendance(
+          studentRow.classId,
+          sid,
+          photoUrl
+        );
+        toast.success(
+          `Өнөөдрийн ирцийг selfie-р бүртгэлээ (${Math.round(verified.confidence * 100)}% итгэлтэй)`
+        );
+        setDataRefreshKey((k) => k + 1);
+      } catch (e) {
+        console.error(e);
+        toast.error("Ирц бүртгэхэд алдаа гарлаа. Дахин оролдоно уу.");
+      } finally {
+        setSelfieProcessing(false);
+      }
+    },
+    [linkedStudent, matchedStudentId, manualStudentId]
+  );
+
+  const handleEnrollSelfieAndAttendance = useCallback(async () => {
+    if (!pendingSelfieBlob) return;
+    const sid = matchedStudentId || manualStudentId;
+    let studentRow: Student | null = linkedStudent;
+    if (!sid) {
+      toast.error("Сурагч сонгогдоогүй байна.");
+      return;
     }
-  }, [user]);
+    if (!studentRow || studentRow.id !== sid) {
+      studentRow = (await getStudentById(sid)) ?? null;
+    }
+    if (!studentRow?.classId) {
+      toast.error("Таны ангийн мэдээлэл олдсонгүй.");
+      return;
+    }
+
+    const coreOk = await checkFaceCoreHealth();
+    if (!coreOk) {
+      toast.error("Нүүр таних сервер ажиллахгүй байна.");
+      return;
+    }
+
+    setSelfieProcessing(true);
+    try {
+      await registerFaceForStudent(pendingSelfieBlob, sid);
+      const photoKey = `selfie-enroll-${crypto.randomUUID()}`;
+      const photoUrl = await savePhoto(photoKey, pendingSelfieBlob);
+      await addPhotoKeyToStudent(sid, photoUrl);
+      await recordStudentSelfieAttendance(studentRow.classId, sid, photoUrl);
+      setPendingSelfieBlob(null);
+      toast.success(
+        "Загварт нэмж, ирц бүртгэлээ. Дараагийн удаа илүү сайн танигдана."
+      );
+      setDataRefreshKey((k) => k + 1);
+    } catch (e) {
+      console.error(e);
+      toast.error("Загварт нэмэх эсвэл ирц бүртгэхэд алдаа гарлаа.");
+    } finally {
+      setSelfieProcessing(false);
+    }
+  }, [
+    pendingSelfieBlob,
+    linkedStudent,
+    matchedStudentId,
+    manualStudentId,
+  ]);
 
   const effectiveStudentId = matchedStudentId || manualStudentId;
 
@@ -205,6 +343,68 @@ export default function MyAttendancePage() {
                   : "Анги тодорхойгүй"}
               </p>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Selfie-р ирц өгөх (сонголт 2) */}
+      {effectiveStudentId && (
+        <Card className="border-primary/20 bg-primary/[0.03] dark:bg-primary/5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-foreground">
+              <Smartphone className="h-5 w-5 text-primary" />
+              Selfie-р ирц өгөх
+            </CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Камераар өөрийн нүүр тод харагдах зураг авахад л хангалттай. Таньж
+              чадвал шууд ирц бүртгэнэ. Танигдаагүй эсвэл итгэл бага бол та
+              зөвшөөрснөөр зургийг AI загварт нэмж, зэрэг өнөөдрийн ирцийг
+              бүртгүүлж болно.
+            </p>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            {selfieProcessing && (
+              <div className="flex flex-col items-center gap-3 py-6">
+                <Loader2 className="h-10 w-10 animate-spin text-primary" />
+                <p className="text-sm font-medium text-foreground">
+                  Нүүр таньж, ирцийг бүртгэж байна...
+                </p>
+                <p className="text-xs text-muted-foreground">Түр хүлээнэ үү</p>
+              </div>
+            )}
+            {!selfieProcessing && (
+              <CameraCapture
+                compact
+                showPreview
+                onCapture={(blob) => {
+                  void handleSelfieCapture(blob);
+                }}
+              />
+            )}
+            {pendingSelfieBlob && !selfieProcessing && (
+              <div className="rounded-xl border border-warning/40 bg-warning/5 p-4 dark:bg-warning/10">
+                <p className="text-sm text-foreground">
+                  Систем таныг хангалттай итгэлтэй таньсангүй. Та өөрийн
+                  бүртгэлтэй сурагчийн selfie гэж үзвэл доорх товчоор загварт
+                  нэмж, өнөөдрийн ирцийг бүртгүүлж болно.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => void handleEnrollSelfieAndAttendance()}
+                  >
+                    Загварт нэмж ирц өгөх
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setPendingSelfieBlob(null)}
+                  >
+                    Цуцлах
+                  </Button>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

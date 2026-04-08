@@ -9,6 +9,7 @@ import {
   History,
   TrendingUp,
   BookOpen,
+  ArrowUpRight,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -91,181 +92,184 @@ export default function DashboardPage() {
       ? Math.round((stats.todayAttendance / stats.todayTotal) * 100)
       : 0;
 
+  const statCards = [
+    {
+      label: "Нийт сурагч",
+      value: stats.totalStudents,
+      hint: `${stats.totalClasses} ангид`,
+      icon: Users,
+      accent: "from-primary/25 to-amber-600/10 text-primary",
+    },
+    {
+      label: "Өнөөдрийн ирц",
+      value: stats.todayAttendance,
+      sub: stats.todayTotal,
+      hint: `${attendanceRate}% ирсэн`,
+      icon: CalendarCheck,
+      accent:
+        "from-accent/25 to-emerald-600/15 text-accent dark:to-emerald-900/20",
+    },
+    {
+      label: "Нийт ангиуд",
+      value: stats.totalClasses,
+      hint: "Идэвхтэй ангиуд",
+      icon: BookOpen,
+      accent:
+        "from-violet-500/20 to-fuchsia-600/10 text-violet-700 dark:text-violet-300",
+    },
+    {
+      label: "Нийт бүртгэл",
+      value: stats.totalRecords,
+      hint: "Ирцийн түүх",
+      icon: TrendingUp,
+      accent:
+        "from-sky-500/20 to-blue-600/10 text-sky-700 dark:text-sky-300",
+    },
+  ];
+
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-10">
+      <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+            Тавтай морилно уу
+          </p>
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             Хянах самбар
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Ирцийн бүртгэлийн товч мэдээлэл
+          <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
+            Ирц, сурагч, ангийн товч мэдээллийг нэг дороос харна уу.
           </p>
         </div>
-        <Button asChild>
-          <Link href="/attendance" className="gap-2">
+        <Button asChild size="lg" className="shrink-0 gap-2">
+          <Link href="/attendance">
             <Camera className="h-4 w-4" />
             Ирц бүртгэх
           </Link>
         </Button>
+      </header>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {statCards.map((s) => (
+          <Card
+            key={s.label}
+            className="group relative overflow-hidden border-border transition-colors hover:border-primary/25 dark:border-white/[0.07] dark:hover:border-white/12"
+          >
+            <div
+              className={`pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-gradient-to-br ${s.accent} opacity-40 blur-2xl`}
+            />
+            <CardHeader className="relative flex flex-row items-start justify-between space-y-0 pb-2">
+              <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {s.label}
+              </CardTitle>
+              <div
+                className={`rounded-xl bg-gradient-to-br p-2.5 ${s.accent} bg-opacity-100`}
+              >
+                <s.icon className="h-4 w-4" />
+              </div>
+            </CardHeader>
+            <CardContent className="relative">
+              <p className="font-display text-3xl font-semibold tabular-nums text-foreground">
+                {s.value}
+                {s.sub !== undefined && (
+                  <span className="text-lg font-normal text-muted-foreground">
+                    {" "}
+                    / {s.sub}
+                  </span>
+                )}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{s.hint}</p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Нийт сурагч
-            </CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-bold text-foreground">
-              {stats.totalStudents}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {stats.totalClasses} ангид
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Өнөөдрийн ирц
-            </CardTitle>
-            <CalendarCheck className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-bold text-foreground">
-              {stats.todayAttendance}
-              <span className="text-lg font-normal text-muted-foreground">
-                {" / "}
-                {stats.todayTotal}
-              </span>
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {attendanceRate}% ирсэн
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Нийт ангиуд
-            </CardTitle>
-            <BookOpen className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-bold text-foreground">
-              {stats.totalClasses}
-            </p>
-            <p className="text-xs text-muted-foreground">Идэвхтэй ангиуд</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Нийт бүртгэл
-            </CardTitle>
-            <TrendingUp className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-bold text-foreground">
-              {stats.totalRecords}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Ирцийн бүртгэлийн тоо
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
+      <div className="grid gap-6 lg:grid-cols-5">
+        <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-foreground">Хурдан үйлдлүүд</CardTitle>
+            <CardTitle className="font-display text-xl font-semibold">
+              Хурдан үйлдлүүд
+            </CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <Button
-              asChild
-              variant="outline"
-              className="h-auto justify-start gap-3 py-3"
-            >
-              <Link href="/attendance">
-                <Camera className="h-5 w-5 text-primary" />
-                <div className="text-left">
-                  <p className="font-medium text-foreground">Ирц бүртгэх</p>
-                  <p className="text-xs text-muted-foreground">
-                    Камераар зураг авч ирцийг бүртгэх
-                  </p>
-                </div>
-              </Link>
-            </Button>
-            <Button
-              asChild
-              variant="outline"
-              className="h-auto justify-start gap-3 py-3"
-            >
-              <Link href="/students">
-                <Users className="h-5 w-5 text-primary" />
-                <div className="text-left">
-                  <p className="font-medium text-foreground">
-                    Сурагч бүртгэх
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Шинэ сурагч нэмэх, зураг оруулах
-                  </p>
-                </div>
-              </Link>
-            </Button>
-            <Button
-              asChild
-              variant="outline"
-              className="h-auto justify-start gap-3 py-3"
-            >
-              <Link href="/history">
-                <History className="h-5 w-5 text-primary" />
-                <div className="text-left">
-                  <p className="font-medium text-foreground">Ирцийн түүх</p>
-                  <p className="text-xs text-muted-foreground">
-                    Ирцийн бүртгэлийг огноогоор харах
-                  </p>
-                </div>
-              </Link>
-            </Button>
+          <CardContent className="flex flex-col gap-2">
+            {[
+              {
+                href: "/attendance",
+                icon: Camera,
+                title: "Ирц бүртгэх",
+                desc: "Камераар зураг авч таних",
+              },
+              {
+                href: "/students",
+                icon: Users,
+                title: "Сурагчид",
+                desc: "Бүртгэл, нүүрний зураг",
+              },
+              {
+                href: "/history",
+                icon: History,
+                title: "Ирцийн түүх",
+                desc: "Огноогоор шүүж харах",
+              },
+            ].map((item) => (
+              <Button
+                key={item.href}
+                asChild
+                variant="outline"
+                className="h-auto justify-between gap-3 rounded-xl py-4 pr-3 text-left hover:bg-muted/60 dark:hover:bg-white/[0.06]"
+              >
+                <Link href={item.href}>
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                      <item.icon className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="font-medium text-foreground">{item.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {item.desc}
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground opacity-60" />
+                </Link>
+              </Button>
+            ))}
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-foreground">
+        <Card className="lg:col-span-3">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="font-display text-xl font-semibold">
               Сүүлийн бүртгэлүүд
             </CardTitle>
             {recentRecords.length > 0 && (
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="/history">Бүгдийг харах</Link>
+              <Button variant="ghost" size="sm" asChild className="gap-1">
+                <Link href="/history">
+                  Бүгд
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
               </Button>
             )}
           </CardHeader>
           <CardContent>
             {recentRecords.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 py-8 text-center">
-                <CalendarCheck className="h-10 w-10 text-muted-foreground/40" />
+              <div className="flex flex-col items-center gap-4 py-14 text-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted/70 dark:bg-white/[0.05]">
+                  <CalendarCheck className="h-7 w-7 text-muted-foreground/50" />
+                </div>
                 <p className="text-sm text-muted-foreground">
                   Ирцийн бүртгэл одоогоор байхгүй байна
                 </p>
                 <Button variant="outline" size="sm" asChild>
-                  <Link href="/attendance">Ирц бүртгэх</Link>
+                  <Link href="/attendance">Эхний ирц бүртгэх</Link>
                 </Button>
               </div>
             ) : (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2">
                 {recentRecords.map((record) => (
                   <div
                     key={record.id}
-                    className="flex items-center justify-between rounded-lg border border-border px-4 py-3"
+                    className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-4 py-3 transition-colors hover:bg-muted/50 dark:border-white/[0.06] dark:bg-white/[0.02] dark:hover:bg-white/[0.04]"
                   >
                     <div>
                       <p className="text-sm font-medium text-foreground">
@@ -275,10 +279,7 @@ export default function DashboardPage() {
                         {new Date(record.timestamp).toLocaleString("mn-MN")}
                       </p>
                     </div>
-                    <Badge
-                      variant="secondary"
-                      className="bg-primary/10 text-primary"
-                    >
+                    <Badge className="border-0 bg-primary/15 font-medium text-primary">
                       {record.presentStudentIds.length} ирсэн
                     </Badge>
                   </div>
@@ -292,8 +293,8 @@ export default function DashboardPage() {
       {classes.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-foreground">
-              Ангиудын жагсаалт
+            <CardTitle className="font-display text-xl font-semibold">
+              Ангиуд
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -301,11 +302,11 @@ export default function DashboardPage() {
               {classes.map((cls) => (
                 <div
                   key={cls.id}
-                  className="flex items-center justify-between rounded-lg border border-border px-4 py-3"
+                  className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-4 py-3.5 dark:border-white/[0.06] dark:bg-white/[0.02]"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
-                      <BookOpen className="h-4 w-4 text-primary" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                      <BookOpen className="h-5 w-5" />
                     </div>
                     <div>
                       <p className="text-sm font-medium text-foreground">

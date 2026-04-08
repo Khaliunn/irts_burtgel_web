@@ -38,12 +38,15 @@ interface UnrecognizedFacesProps {
   faces: UnrecognizedFaceData[];
   classId: string;
   onResolved: () => void;
+  /** Холбох/шинэ сурагч үүсгэсний дараа AI загварт бүртгэгдсэн сурагчийн id */
+  onFaceRegistered?: (studentId: string) => void;
 }
 
 export function UnrecognizedFaces({
   faces,
   classId,
   onResolved,
+  onFaceRegistered,
 }: UnrecognizedFacesProps) {
   const [faceUrls, setFaceUrls] = useState<Record<string, string>>({});
   const [students, setStudents] = useState<Student[]>([]);
@@ -78,9 +81,10 @@ export function UnrecognizedFaces({
       }
       await registerFaceForStudent(blob, selectedStudentId);
       await addPhotoKeyToStudent(selectedStudentId, linkingFace.cropKey);
+      onFaceRegistered?.(selectedStudentId);
       const student = students.find((s) => s.id === selectedStudentId);
       toast.success(
-        `Нүүрийг "${student?.name}" сурагчтай холболоо. Дараа илүү сайн танина.`
+        `AI загварт нэмэгдлээ. "${student?.name}"-тай холболоо — дахин танихад илүү сайн танина.`
       );
       setLinkingFace(null);
       setSelectedStudentId("");
@@ -108,7 +112,10 @@ export function UnrecognizedFaces({
         [addingFace.cropKey]
       );
       await registerFaceForStudent(blob, newStudent.id);
-      toast.success(`"${newName.trim()}" шинэ сурагч бүртгэлээ`);
+      onFaceRegistered?.(newStudent.id);
+      toast.success(
+        `"${newName.trim()}" шинэ сурагч: AI загварт нүүр нэмэгдлээ.`
+      );
       setAddingFace(null);
       setNewName("");
       onResolved();
@@ -128,8 +135,9 @@ export function UnrecognizedFaces({
         Танигдаагүй нүүрүүд ({faces.length})
       </h4>
       <p className="text-xs text-muted-foreground">
-        Танигдаагүй нүүрүүдийг одоо байгаа сурагчтай холбох эсвэл шинэ сурагч
-        нэмж загварыг сайжруулах боломжтой.
+        Холбох эсвэл шинээр нэмэхэд зураг нь AI загвартаа (face_recognition_core)
+        бүртгэгдэж, дараагийн удаа илүү сайн танигдана. Дараа нь «Дахин таних»
+        эсвэл ирц хадгалахдаа тухайн сурагчийг ирсэнд оруулна.
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

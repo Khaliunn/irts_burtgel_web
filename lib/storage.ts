@@ -33,6 +33,13 @@ export interface UnrecognizedFace {
   cropKey: string;
 }
 
+/** Оюутны selfie-р ирц өгсөн бүртгэл (түүхэнд харагдана) */
+export interface SelfieCheckInEntry {
+  studentId: string;
+  photoKey: string;
+  timestamp: string;
+}
+
 export interface AttendanceRecord {
   id: string;
   classId: string;
@@ -41,6 +48,7 @@ export interface AttendanceRecord {
   presentStudentIds: string[];
   photoKey: string;
   unrecognizedFaces: UnrecognizedFace[];
+  selfieCheckIns?: SelfieCheckInEntry[];
 }
 
 // --- Classes ---
@@ -318,5 +326,56 @@ export async function getAttendanceByClassAndDate(
 
 export async function deleteAttendanceRecord(id: string): Promise<void> {
   await deleteDoc(doc(db, ATTENDANCE_COLLECTION, id));
+}
+
+/**
+ * Оюутан selfie-р ирц өгөх: тухайн өдөр, ангийн бүх ирцийн бүртгэлд сурагчийг нэмнэ.
+ * Бүртгэл байхгүй бол шинэ мөр үүсгэнэ.
+ */
+export async function recordStudentSelfieAttendance(
+  classId: string,
+  studentId: string,
+  selfiePhotoKey: string
+): Promise<void> {
+  const date = new Date().toISOString().split("T")[0];
+  const now = new Date().toISOString();
+  const entry: SelfieCheckInEntry = {
+    studentId,
+    photoKey: selfiePhotoKey,
+    timestamp: now,
+  };
+
+  const existing = await getAttendanceByClassAndDate(classId, date);
+
+  if (existing.length === 0) {
+    await addAttendanceRecord({
+      classId,
+      date,
+      timestamp: now,
+      presentStudentIds: [studentId],
+      photoKey: selfiePhotoKey,
+      unrecognizedFaces: [],
+      selfieCheckIns: [entry],
+    });
+    return;
+  }
+
+  const sorted = [...existing].sort(
+    (a, b) =>
+      new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+  );
+  const primaryId = sorted[0].id;
+
+  for (const rec of sorted) {
+    const ref = doc(db, ATTENDANCE_COLLECTION, rec.id);
+    const newPresent = rec.presentStudentIds.includes(studentId)
+      ? rec.presentStudentIds
+      : [...rec.presentStudentIds, studentId];
+    const payload: Record<string, unknown> = { presentStudentIds: newPresent };
+    if (rec.id === primaryId) {
+      payload.selfieCheckIns = [...(rec.selfieCheckIns ?? []), entry];
+    }
+    await updateDoc(ref, payload);
+  }
 }
 

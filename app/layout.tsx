@@ -1,21 +1,35 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Outfit, Fraunces } from "next/font/google";
 import "./globals.css";
-import { AppNavigation } from "@/components/app-navigation";
+import { Providers } from "@/components/providers";
+import { AppShell } from "@/components/app-shell";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/components/auth-provider";
 import { RouteGuard } from "@/components/route-guard";
 
-const _inter = Inter({ subsets: ["latin"] });
+const outfit = Outfit({
+  subsets: ["latin", "latin-ext", "cyrillic"],
+  variable: "--font-outfit",
+  display: "swap",
+});
+
+const fraunces = Fraunces({
+  subsets: ["latin", "latin-ext"],
+  variable: "--font-display",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "Ирц бүртгэл - AI Face Recognition",
+  title: "Ирц бүртгэл — AI нүүр таних",
   description:
     "Багш нар сурагчдынхаа ирцийг зураг дарж хиймэл оюуныг ашиглан автомат бүртгэдэг систем",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#2563EB",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#faf8f5" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0c" },
+  ],
   width: "device-width",
   initialScale: 1,
 };
@@ -26,17 +40,18 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="mn">
-      <body className="font-sans antialiased min-h-screen bg-background text-foreground">
-        <AuthProvider>
-          <RouteGuard>
-            <AppNavigation />
-            <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-              {children}
-            </main>
-          </RouteGuard>
-          <Toaster />
-        </AuthProvider>
+    <html lang="mn" suppressHydrationWarning>
+      <body
+        className={`${outfit.variable} ${fraunces.variable} min-h-screen bg-background font-sans text-foreground antialiased`}
+      >
+        <Providers>
+          <AuthProvider>
+            <RouteGuard>
+              <AppShell>{children}</AppShell>
+            </RouteGuard>
+            <Toaster />
+          </AuthProvider>
+        </Providers>
       </body>
     </html>
   );

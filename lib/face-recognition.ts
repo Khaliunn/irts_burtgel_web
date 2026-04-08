@@ -16,18 +16,27 @@ export interface RecognizedFace {
   confidence: number;
 }
 
+export interface TopKCandidate {
+  name: string;
+  score: number;
+  above_threshold: boolean;
+}
+
 export interface RecognitionResult {
   face: RecognizedFace;
   student: Student | null;
   /** Нийцтэй байдлын хувь харуулахад: `1 - confidence` (face-api-тай ижил томьёо). */
   distance: number;
   label: string;
+  /** Серверийн top-k (identity нь ихэвчлэн сурагчийн id). */
+  topK?: TopKCandidate[];
 }
 
 interface CoreFaceRow {
   bbox: [number, number, number, number];
   identity: string;
   confidence: number;
+  top_k?: TopKCandidate[];
 }
 
 interface CoreRecognizeResponse {
@@ -61,10 +70,57 @@ export async function checkFaceCoreHealth(): Promise<boolean> {
  * Зургийг face_recognition_core (FastAPI) руу илгээж, сурагчдаар тааруулна.
  * Сервер дээрх итгэл үнэмшил нь сурагчийн Firebase id-аар бүртгэгдсэн embedding-тэй харьцуулна.
  */
+/** Selfie баталгаажуулахад хамгийн багадаа шаардлагатай ижил төстэй байдал (0–1). */
+export const MIN_SELFIE_CONFIDENCE = 0.48;
+
+/**
+ * Нэг оюутны selfie зураг тухайн оюутан мөн эсэхийг шалгана (нүүр нь зураг дээр ганц байх ёстой).
+ */
+export async function verifySelfieMatchesStudent(
+  imageBlob: Blob,
+  student: Student,
+  minConfidence = MIN_SELFIE_CONFIDENCE
+): Promise<
+  | { ok: true; confidence: number }
+  | { ok: false; reason: string }
+> {
+  const { results } = await recognizeAttendance(imageBlob, [student]);
+
+  if (results.length === 0) {
+    return { ok: false, reason: "Зургаас нүүр олдсонгүй. Гэрэл, өнцгийг шалгана уу." };
+  }
+  if (results.length > 1) {
+    return {
+      ok: false,
+      reason: "Зураг дээр нэг л нүүр харагдах ёстой. Дахин оролдоно уу.",
+    };
+  }
+
+  const r = results[0];
+  if (!r.student || r.student.id !== student.id) {
+    return {
+      ok: false,
+      reason: "Нүүр тань танигдаагүй эсвэл бүртгэлд таарахгүй байна. Багшид холбогдоно уу.",
+    };
+  }
+
+  if (r.face.confidence < minConfidence) {
+    return {
+      ok: false,
+      reason: `Таних итгэл үнэмшил хангалтгүй (${Math.round(r.face.confidence * 100)}%). Дахин тод зураг аваарай.`,
+    };
+  }
+
+  return { ok: true, confidence: r.face.confidence };
+}
+
 export async function recognizeAttendance(
   imageBlob: Blob,
   classStudents: Student[]
-): Promise<RecognitionResult[]> {
+): Promise<{
+  results: RecognitionResult[];
+  threshold?: number;
+}> {
   const fd = new FormData();
   fd.append("file", imageBlob, "capture.jpg");
 
@@ -89,7 +145,7 @@ export async function recognizeAttendance(
   const rows = data.results ?? [];
   const byId = new Map(classStudents.map((s) => [s.id, s]));
 
-  return rows.map((row) => {
+  const results = rows.map((row) => {
     const bbox = bboxFromCore(row.bbox);
     const id = row.identity?.trim() ?? "";
     const known = id && id !== "Unknown" && byId.has(id);
@@ -102,8 +158,35 @@ export async function recognizeAttendance(
       student,
       distance,
       label: student ? student.name : "Танигдаагүй",
+      topK: row.top_k,
     };
   });
+
+  return {
+    results,
+    threshold:
+      typeof data.threshold === "number" ? data.threshold : undefined,
+  };
+}
+
+/**
+ * RL threshold агентэд сургах зориулалттай санал хүсэлт (face_recognition_core /feedback).
+ */
+export async function sendFaceRLFeedback(
+  correct: boolean,
+  confidence: number
+): Promise<{ threshold?: number } | null> {
+  try {
+    const res = await fetch(`${FACE_API}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ correct, confidence }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { threshold?: number };
+  } catch {
+    return null;
+  }
 }
 
 export async function registerFaceForStudent(

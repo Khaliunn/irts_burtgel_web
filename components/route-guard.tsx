@@ -45,10 +45,15 @@ export function RouteGuard({ children }: { children: ReactNode }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">Уншиж байна...</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4">
+        <div className="relative flex flex-col items-center gap-5">
+          <div className="absolute inset-0 -m-24 rounded-full bg-primary/15 blur-3xl" aria-hidden />
+          <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-amber-600 shadow-lg shadow-primary/25">
+            <Loader2 className="h-8 w-8 animate-spin text-primary-foreground" />
+          </div>
+          <p className="text-sm font-medium text-muted-foreground">
+            Уншиж байна...
+          </p>
         </div>
       </div>
     );
