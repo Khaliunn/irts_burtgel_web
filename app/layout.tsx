@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Outfit, Fraunces } from "next/font/google";
+import { Inter, Manrope } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { AppShell } from "@/components/app-shell";
@@ -7,14 +7,14 @@ import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/components/auth-provider";
 import { RouteGuard } from "@/components/route-guard";
 
-const outfit = Outfit({
-  subsets: ["latin", "latin-ext", "cyrillic"],
-  variable: "--font-outfit",
+const inter = Inter({
+  subsets: ["latin", "cyrillic"],
+  variable: "--font-inter",
   display: "swap",
 });
 
-const fraunces = Fraunces({
-  subsets: ["latin", "latin-ext"],
+const manrope = Manrope({
+  subsets: ["latin", "cyrillic"],
   variable: "--font-display",
   display: "swap",
 });
@@ -42,7 +42,7 @@ export default function RootLayout({
   return (
     <html lang="mn" suppressHydrationWarning>
       <body
-        className={`${outfit.variable} ${fraunces.variable} min-h-screen bg-background font-sans text-foreground antialiased`}
+        className={`${inter.variable} ${manrope.variable} min-h-screen bg-background font-sans text-foreground antialiased`}
       >
         <Providers>
           <AuthProvider>

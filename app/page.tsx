@@ -129,15 +129,15 @@ export default function DashboardPage() {
 
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+      <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between animate-slide-up">
+        <div className="space-y-1">
+          <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-primary/80">
             Тавтай морилно уу
           </p>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+          <h1 className="font-display text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
             Хянах самбар
           </h1>
-          <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
+          <p className="max-w-lg text-sm leading-relaxed text-muted-foreground">
             Ирц, сурагч, ангийн товч мэдээллийг нэг дороос харна уу.
           </p>
         </div>
@@ -149,14 +149,14 @@ export default function DashboardPage() {
         </Button>
       </header>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 animate-slide-up" style={{ animationDelay: "100ms", animationFillMode: "both" }}>
         {statCards.map((s) => (
           <Card
             key={s.label}
-            className="group relative overflow-hidden border-border transition-colors hover:border-primary/25 dark:border-white/[0.07] dark:hover:border-white/12"
+            className="group relative overflow-hidden bg-gradient-to-b from-card/80 to-card/40 backdrop-blur-xl border-border/50 transition-all duration-500 hover:-translate-y-1 hover:shadow-xl hover:shadow-primary/5 dark:border-white/5 dark:hover:border-white/10"
           >
             <div
-              className={`pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-gradient-to-br ${s.accent} opacity-40 blur-2xl`}
+              className={`pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-gradient-to-br ${s.accent} opacity-[0.15] blur-2xl group-hover:opacity-30 transition-opacity duration-500`}
             />
             <CardHeader className="relative flex flex-row items-start justify-between space-y-0 pb-2">
               <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -184,8 +184,8 @@ export default function DashboardPage() {
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="lg:col-span-2">
+      <div className="grid gap-6 lg:grid-cols-5 animate-slide-up" style={{ animationDelay: "200ms", animationFillMode: "both" }}>
+        <Card className="lg:col-span-2 bg-gradient-to-b from-card/90 to-card/50 backdrop-blur-xl border-border/50 dark:border-white/5">
           <CardHeader>
             <CardTitle className="font-display text-xl font-semibold">
               Хурдан үйлдлүүд
@@ -237,7 +237,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-3">
+        <Card className="lg:col-span-3 bg-gradient-to-b from-card/90 to-card/50 backdrop-blur-xl border-border/50 dark:border-white/5">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle className="font-display text-xl font-semibold">
               Сүүлийн бүртгэлүүд
@@ -291,7 +291,7 @@ export default function DashboardPage() {
       </div>
 
       {classes.length > 0 && (
-        <Card>
+        <Card className="bg-gradient-to-b from-card/90 to-card/50 backdrop-blur-xl border-border/50 dark:border-white/5 animate-slide-up" style={{ animationDelay: "300ms", animationFillMode: "both" }}>
           <CardHeader>
             <CardTitle className="font-display text-xl font-semibold">
               Ангиуд
@@ -302,7 +302,7 @@ export default function DashboardPage() {
               {classes.map((cls) => (
                 <div
                   key={cls.id}
-                  className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-4 py-3.5 dark:border-white/[0.06] dark:bg-white/[0.02]"
+                  className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/20 px-4 py-3.5 transition-colors hover:bg-muted/40 dark:border-white/[0.04] dark:bg-white/[0.01] dark:hover:bg-white/[0.03]"
                 >
                   <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/15 text-accent">

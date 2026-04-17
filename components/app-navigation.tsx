@@ -61,18 +61,18 @@ function NavLinks({
               href={item.href}
               onClick={onNavigate}
               className={cn(
-                "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200",
+                "group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-300",
                 active
-                  ? "bg-primary/15 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.25)]"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-white/5"
+                  ? "bg-foreground/5 text-foreground dark:bg-white/10"
+                  : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground dark:hover:bg-white/5"
               )}
             >
               <span
                 className={cn(
-                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors",
+                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-all duration-300",
                   active
-                    ? "bg-primary/20 text-primary"
-                    : "bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground dark:bg-white/5 dark:group-hover:bg-white/10"
+                    ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-100"
+                    : "text-muted-foreground group-hover:scale-110"
                 )}
               >
                 <item.icon className="h-4 w-4" />
@@ -132,13 +132,13 @@ export function AppNavigation() {
           </nav>
 
           <div className="mt-6 space-y-3 border-t border-sidebar-border pt-6">
-            <div className="flex items-center gap-3 rounded-xl bg-muted/50 p-3 ring-1 ring-border dark:bg-white/[0.04] dark:ring-white/[0.06]">
+            <div className="flex items-center gap-3 rounded-2xl bg-gradient-to-b from-muted/50 to-muted/20 p-3 ring-1 ring-border/50 dark:from-white/[0.04] dark:to-transparent dark:ring-white/[0.05] shadow-xs">
               <div
                 className={cn(
-                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br shadow-inner",
                   user.role === "teacher"
-                    ? "bg-primary/20 text-primary"
-                    : "bg-accent/20 text-accent"
+                    ? "from-primary to-amber-600 text-primary-foreground"
+                    : "from-accent to-blue-600 text-accent-foreground"
                 )}
               >
                 {user.role === "teacher" ? (
@@ -154,10 +154,10 @@ export function AppNavigation() {
                 <Badge
                   variant="secondary"
                   className={cn(
-                    "mt-1 border-0 px-2 py-0 text-[10px] font-semibold uppercase tracking-wide",
+                    "mt-0.5 border-0 px-2 py-0 text-[10px] font-semibold uppercase tracking-wider bg-transparent shadow-none",
                     user.role === "teacher"
-                      ? "bg-primary/15 text-primary"
-                      : "bg-accent/15 text-accent"
+                      ? "text-primary dark:text-primary/90"
+                      : "text-accent dark:text-accent/90"
                   )}
                 >
                   {user.role === "teacher" ? "Багш" : "Сурагч"}
