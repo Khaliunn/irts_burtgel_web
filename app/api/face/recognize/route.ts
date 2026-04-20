@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 
 function coreBase(): string {
-  return process.env.FACE_CORE_URL?.trim() || "http://127.0.0.1:8000";
+  return (
+    process.env.FACE_CORE_URL?.trim() ||
+    "https://tuvshinjarga1-face-recognition.hf.space"
+  );
 }
 
 export async function POST(req: Request) {
