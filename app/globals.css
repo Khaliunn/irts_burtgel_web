@@ -8,7 +8,7 @@
   }
 
   .font-display {
-    font-family: var(--font-display), ui-serif, Georgia, serif;
+    font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
   }
 }
 
@@ -129,8 +129,17 @@
     @apply border-border;
   }
 
+  html {
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-synthesis-weight: none;
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
+    letter-spacing: -0.01em;
+    line-height: 1.5;
   }
 
   ::selection {

@@ -172,6 +172,19 @@ export async function updateUserStudentLink(
   }
 }
 
+export async function updateUserClassId(
+  userId: string,
+  classId: string
+): Promise<void> {
+  try {
+    // Use setDoc(merge) so it works even if the doc didn't exist yet.
+    await setDoc(doc(db, USERS_COLLECTION, userId), { classId }, { merge: true });
+  } catch (error) {
+    console.error("Error updating user classId:", error);
+    throw error;
+  }
+}
+
 // Legacy functions for compatibility (no-ops or minimal implementations)
 export function setSession(user: User) {
   // No longer needed - Firebase handles session

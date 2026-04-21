@@ -73,6 +73,10 @@ export default function LoginPage() {
       toast.error("Нууц үг хамгийн багадаа 6 тэмдэгт байна");
       return;
     }
+    if (regRole === "student" && !regClassId) {
+      toast.error("Сурагч эрхээр бүртгүүлэх бол ангиа сонгоно уу");
+      return;
+    }
 
     setRegLoading(true);
     const result = await register(
@@ -81,7 +85,7 @@ export default function LoginPage() {
       regPassword.trim(),
       regRole,
       regRole === "student" ? regStudentId || undefined : undefined,
-      regRole === "student" ? regClassId || undefined : undefined
+      regClassId || undefined
     );
     setRegLoading(false);
     if (result.success) {
@@ -293,7 +297,7 @@ export default function LoginPage() {
                       <>
                         <div>
                           <Label className="text-foreground">
-                            Анги (заавал биш)
+                            Анги
                           </Label>
                           <Select
                             value={regClassId}
@@ -303,7 +307,7 @@ export default function LoginPage() {
                             }}
                           >
                             <SelectTrigger className="mt-2 h-11">
-                              <SelectValue placeholder="Анги сонгох" />
+                              <SelectValue placeholder="Анги сонгох (заавал)" />
                             </SelectTrigger>
                             <SelectContent>
                               {classes.map((cls) => (
@@ -314,7 +318,7 @@ export default function LoginPage() {
                             </SelectContent>
                           </Select>
                           <p className="mt-1.5 text-xs text-muted-foreground">
-                            Багш таны ангийг бүртгэсэн бол энд сонгоно уу
+                            Өөрийн харьяалах ангийг заавал сонгоно.
                           </p>
                         </div>
                         {regClassId && classStudents.length > 0 && (
@@ -342,13 +346,44 @@ export default function LoginPage() {
                       </>
                     )}
 
+                    {regRole === "teacher" && (
+                      <div>
+                        <Label className="text-foreground">
+                          Хариуцах анги (сонголт)
+                        </Label>
+                        <Select
+                          value={regClassId}
+                          onValueChange={(v) => {
+                            setRegClassId(v);
+                            setRegStudentId("");
+                          }}
+                        >
+                          <SelectTrigger className="mt-2 h-11">
+                            <SelectValue placeholder="Анги сонгох" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {classes.map((cls) => (
+                              <SelectItem key={cls.id} value={cls.id}>
+                                {cls.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="mt-1.5 text-xs text-muted-foreground">
+                          Сонгосон тохиолдолд `Сурагчид` хэсэг дээр зөвхөн энэ
+                          ангийн сурагчид харагдана.
+                        </p>
+                      </div>
+                    )}
+
                     <Button
                       type="submit"
                       disabled={
                         regLoading ||
                         !regName.trim() ||
                         !regEmail.trim() ||
-                        !regPassword.trim()
+                        !regPassword.trim() ||
+                        (regRole === "student" && !regClassId)
                       }
                       className="mt-2 h-11 w-full"
                       size="lg"

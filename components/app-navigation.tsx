@@ -37,7 +37,9 @@ const teacherNavItems: NavItem[] = [
 ];
 
 const studentNavItems: NavItem[] = [
+  { href: "/select-class", label: "Анги сонгох", icon: Users },
   { href: "/my-attendance", label: "Миний ирц", icon: CalendarCheck },
+  { href: "/my-dataset", label: "Нүүр бүртгэх", icon: ScanFace },
 ];
 
 function NavLinks({

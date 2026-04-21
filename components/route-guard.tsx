@@ -7,7 +7,7 @@ import { useAuth } from "@/components/auth-provider";
 
 const PUBLIC_PATHS = ["/login"];
 const TEACHER_PATHS = ["/", "/students", "/attendance", "/history"];
-const STUDENT_PATHS = ["/my-attendance"];
+const STUDENT_PATHS = ["/my-attendance", "/my-dataset", "/select-class"];
 
 export function RouteGuard({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();

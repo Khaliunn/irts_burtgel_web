@@ -9,7 +9,7 @@ import { RouteGuard } from "@/components/route-guard";
 
 const inter = Inter({
   subsets: ["latin", "cyrillic"],
-  variable: "--font-inter",
+  variable: "--font-sans",
   display: "swap",
 });
 

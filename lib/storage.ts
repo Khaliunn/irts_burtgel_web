@@ -9,7 +9,10 @@ import {
   deleteDoc,
   query,
   where,
-  getDoc
+  getDoc,
+  arrayUnion,
+  arrayRemove,
+  runTransaction,
 } from "firebase/firestore";
 
 export interface ClassInfo {
@@ -57,7 +60,16 @@ const CLASSES_COLLECTION = "classes";
 
 export async function getClasses(): Promise<ClassInfo[]> {
   const querySnapshot = await getDocs(collection(db, CLASSES_COLLECTION));
-  return querySnapshot.docs.map(d => d.data() as ClassInfo);
+  return querySnapshot.docs.map((d) => {
+    const data = d.data() as Omit<ClassInfo, "id"> & Partial<Pick<ClassInfo, "id">>;
+    return {
+      id: d.id,
+      name: data.name,
+      studentIds: Array.isArray(data.studentIds)
+        ? [...new Set(data.studentIds)]
+        : [],
+    };
+  });
 }
 
 export async function addClass(name: string): Promise<ClassInfo> {
@@ -91,7 +103,14 @@ export async function getClassById(id: string): Promise<ClassInfo | undefined> {
   const docRef = doc(db, CLASSES_COLLECTION, id);
   const docSnap = await getDoc(docRef);
   if (docSnap.exists()) {
-    return docSnap.data() as ClassInfo;
+    const data = docSnap.data() as Omit<ClassInfo, "id"> & Partial<Pick<ClassInfo, "id">>;
+    return {
+      id: docSnap.id,
+      name: data.name,
+      studentIds: Array.isArray(data.studentIds)
+        ? [...new Set(data.studentIds)]
+        : [],
+    };
   }
   return undefined;
 }
@@ -99,10 +118,11 @@ export async function getClassById(id: string): Promise<ClassInfo | undefined> {
 // --- Students ---
 
 const STUDENTS_COLLECTION = "students";
+const USERS_COLLECTION = "users";
 
 export async function getStudents(): Promise<Student[]> {
   const querySnapshot = await getDocs(collection(db, STUDENTS_COLLECTION));
-  return querySnapshot.docs.map(d => {
+  return querySnapshot.docs.map((d) => {
     const data = d.data();
     // Handle legacy or mapped descriptors
     let descriptors: number[][] = [];
@@ -119,27 +139,81 @@ export async function getStudents(): Promise<Student[]> {
 
     return {
       ...data,
+      id: d.id,
       descriptors,
     } as Student;
   });
 }
 
 export async function getStudentsByClass(classId: string): Promise<Student[]> {
-  const q = query(collection(db, STUDENTS_COLLECTION), where("classId", "==", classId));
+  const q = query(
+    collection(db, STUDENTS_COLLECTION),
+    where("classId", "==", classId)
+  );
   const querySnapshot = await getDocs(q);
-  return querySnapshot.docs.map(d => {
+
+  const byQuery = querySnapshot.docs.map((d) => {
     const data = d.data();
     let descriptors: number[][] = [];
     if (data.descriptorsJson) {
       try {
         descriptors = JSON.parse(data.descriptorsJson);
-      } catch { }
+      } catch {}
     }
     return {
       ...data,
-      descriptors
+      id: d.id,
+      descriptors,
     } as Student;
   });
+
+  // Fallback: if class has studentIds but students were stored without classId
+  // (or inconsistent legacy data), resolve via classes/{classId}.studentIds.
+  if (byQuery.length > 0) return byQuery;
+
+  const cls = await getClassById(classId);
+  const ids = cls?.studentIds ?? [];
+  if (ids.length === 0) return [];
+
+  const resolved = await Promise.all(ids.map((sid) => getStudentById(sid)));
+  const found = resolved.filter(Boolean) as Student[];
+
+  const foundIds = new Set(found.map((s) => s.id));
+  const missingIds = ids.filter((sid) => !foundIds.has(sid));
+  if (missingIds.length === 0) return found;
+
+  // Second fallback: some projects store the "studentId" only on users/{uid}.
+  // If students/{studentId} doc doesn't exist yet, we can still show the student name to teachers.
+  const fromUsers: Student[] = [];
+  const chunkSize = 10; // Firestore 'in' query limit
+  for (let i = 0; i < missingIds.length; i += chunkSize) {
+    const chunk = missingIds.slice(i, i + chunkSize);
+    const uq = query(
+      collection(db, USERS_COLLECTION),
+      where("studentId", "in", chunk)
+    );
+    const us = await getDocs(uq);
+    for (const docSnap of us.docs) {
+      const u = docSnap.data() as any;
+      if (!u?.studentId || typeof u.name !== "string") continue;
+      fromUsers.push({
+        id: u.studentId,
+        name: u.name,
+        classId,
+        descriptors: [],
+        photoKeys: [],
+        createdAt: u.createdAt ?? new Date().toISOString(),
+      });
+    }
+  }
+
+  const combined = [...found, ...fromUsers];
+  const uniqueById = new Map<string, Student>();
+  for (const s of combined) {
+    if (!s?.id) continue;
+    if (!uniqueById.has(s.id)) uniqueById.set(s.id, s);
+  }
+  return [...uniqueById.values()];
 }
 
 export async function addStudent(
@@ -168,15 +242,10 @@ export async function addStudent(
 
   await setDoc(newStudentRef, dataToSave);
 
-  // Add student to class
-  // Note: This requires reading the class document and updating it.
-  const classRef = doc(db, CLASSES_COLLECTION, classId);
-  const clsSnap = await getDoc(classRef);
-  if (clsSnap.exists()) {
-    const clsData = clsSnap.data() as ClassInfo;
-    const updatedStudentIds = [...clsData.studentIds, newStudent.id];
-    await updateDoc(classRef, { studentIds: updatedStudentIds });
-  }
+  // Add student to class (idempotent)
+  await updateDoc(doc(db, CLASSES_COLLECTION, classId), {
+    studentIds: arrayUnion(newStudent.id),
+  });
 
   return newStudent;
 }
@@ -249,13 +318,9 @@ export async function deleteStudent(id: string): Promise<void> {
 
     // Remove from class
     if (classId) {
-      const classRef = doc(db, CLASSES_COLLECTION, classId);
-      const cSnap = await getDoc(classRef);
-      if (cSnap.exists()) {
-        const cData = cSnap.data() as ClassInfo;
-        const updatedIds = cData.studentIds.filter(sid => sid !== id);
-        await updateDoc(classRef, { studentIds: updatedIds });
-      }
+      await updateDoc(doc(db, CLASSES_COLLECTION, classId), {
+        studentIds: arrayRemove(id),
+      });
     }
   }
 }
@@ -269,9 +334,77 @@ export async function getStudentById(id: string): Promise<Student | undefined> {
     if (data.descriptorsJson) {
       try { descriptors = JSON.parse(data.descriptorsJson); } catch { }
     }
-    return { ...data, descriptors } as Student;
+    return { ...data, id: docSnap.id, descriptors } as Student;
   }
   return undefined;
+}
+
+/**
+ * Хэрэглэгчийн `studentId` нь Firestore дээр бодитоор байхгүй тохиолдолд
+ * минимал сурагчийн мөрийг үүсгэнэ/засна (id-г яг тэр studentId-р хадгална).
+ */
+export async function upsertStudentMinimal(
+  studentId: string,
+  name: string,
+  classId: string
+): Promise<void> {
+  const ref = doc(db, STUDENTS_COLLECTION, studentId);
+  const payload = {
+    id: studentId,
+    name,
+    classId,
+    photoKeys: [],
+    descriptorsJson: "[]",
+    createdAt: new Date().toISOString(),
+  };
+  await setDoc(ref, payload, { merge: true });
+  await setDoc(doc(db, CLASSES_COLLECTION, classId), { studentIds: arrayUnion(studentId) }, { merge: true });
+}
+
+/**
+ * Сурагчийг ангид "бүртгэх":
+ * - students/{studentId}.classId-г шинэчилнэ
+ * - өмнөх class.studentIds-оос хасна
+ * - шинэ class.studentIds-д нэмнэ
+ */
+export async function assignStudentToClass(
+  studentId: string,
+  newClassId: string
+): Promise<void> {
+  const studentRef = doc(db, STUDENTS_COLLECTION, studentId);
+  const nextClassRef = doc(db, CLASSES_COLLECTION, newClassId);
+
+  await runTransaction(db, async (tx) => {
+    const studentSnap = await tx.get(studentRef);
+    if (!studentSnap.exists()) return;
+
+    const sData = studentSnap.data() as Student;
+    const prevClassId = sData.classId;
+
+    if (prevClassId === newClassId) return;
+
+    tx.update(studentRef, { classId: newClassId });
+
+    if (prevClassId) {
+      const prevClassRef = doc(db, CLASSES_COLLECTION, prevClassId);
+      tx.update(prevClassRef, { studentIds: arrayRemove(studentId) });
+    }
+
+    // Ensure membership
+    tx.update(nextClassRef, { studentIds: arrayUnion(studentId) });
+  });
+}
+
+/**
+ * Idempotent: ensure classes/{classId}.studentIds contains studentId.
+ * Uses setDoc(merge) so it works even if the class doc is missing the field.
+ */
+export async function ensureStudentInClass(
+  classId: string,
+  studentId: string
+): Promise<void> {
+  const classRef = doc(db, CLASSES_COLLECTION, classId);
+  await setDoc(classRef, { studentIds: arrayUnion(studentId) }, { merge: true });
 }
 
 
@@ -375,7 +508,8 @@ export async function recordStudentSelfieAttendance(
     if (rec.id === primaryId) {
       payload.selfieCheckIns = [...(rec.selfieCheckIns ?? []), entry];
     }
-    await updateDoc(ref, payload);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await updateDoc(ref, payload as any);
   }
 }
 
