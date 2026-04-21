@@ -144,12 +144,19 @@ export async function recognizeAttendance(
 
   const rows = data.results ?? [];
   const byId = new Map(classStudents.map((s) => [s.id, s]));
+  const byName = new Map(
+    classStudents.map((s) => [s.name.trim().toLowerCase(), s])
+  );
 
   const results = rows.map((row) => {
     const bbox = bboxFromCore(row.bbox);
     const id = row.identity?.trim() ?? "";
-    const known = id && id !== "Unknown" && byId.has(id);
-    const student = known ? byId.get(id)! : null;
+    const normalized = id.toLowerCase();
+    const matched =
+      id && id !== "Unknown"
+        ? byId.get(id) ?? byName.get(normalized) ?? null
+        : null;
+    const student = matched ?? null;
     const confidence = Number(row.confidence) || 0;
     const distance = 1 - confidence;
 
@@ -157,7 +164,11 @@ export async function recognizeAttendance(
       face: { bbox, confidence },
       student,
       distance,
-      label: student ? student.name : "Танигдаагүй",
+      label: student
+        ? student.name
+        : id && id !== "Unknown"
+          ? id
+          : "Танигдаагүй",
       topK: row.top_k,
     };
   });

@@ -262,6 +262,59 @@ export async function updateStudent(id: string, updates: Partial<Student>): Prom
   await updateDoc(studentRef, dataToSave);
 }
 
+/**
+ * Үүсгэх үед Firestore ID-г өөрсдөө тогтоож (жишээ нь auth UID) students/{id} баримт үүсгэнэ.
+ * Анхдагч `addStudent`-тэй ялгаа нь: id-г гаднаас өгнө, ингэснээр users/{uid}-той нэгэн адил id-тай болно.
+ */
+export async function addStudentWithId(
+  id: string,
+  name: string,
+  classId: string,
+  descriptors: number[][],
+  photoKeys: string[]
+): Promise<Student> {
+  const newStudent: Student = {
+    id,
+    name,
+    classId,
+    descriptors,
+    photoKeys,
+    createdAt: new Date().toISOString(),
+  };
+
+  const dataToSave = {
+    ...newStudent,
+    descriptorsJson: JSON.stringify(descriptors),
+  };
+  // @ts-ignore
+  delete dataToSave.descriptors;
+
+  await setDoc(doc(db, STUDENTS_COLLECTION, id), dataToSave, { merge: true });
+  await setDoc(
+    doc(db, CLASSES_COLLECTION, classId),
+    { studentIds: arrayUnion(id) },
+    { merge: true }
+  );
+  return newStudent;
+}
+
+/**
+ * Сурагчийн нэрийг шинэчилнэ. Хэрэв адил ID-тай users/{id} мөр байвал тэнд ч бас шинэчилнэ.
+ */
+export async function renameStudent(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error("Нэр хоосон байж болохгүй");
+
+  const studentRef = doc(db, STUDENTS_COLLECTION, id);
+  await updateDoc(studentRef, { name: trimmed });
+
+  const userRef = doc(db, USERS_COLLECTION, id);
+  const userSnap = await getDoc(userRef);
+  if (userSnap.exists()) {
+    await updateDoc(userRef, { name: trimmed });
+  }
+}
+
 export async function addPhotoKeyToStudent(
   studentId: string,
   photoKey: string

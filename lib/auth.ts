@@ -3,15 +3,17 @@ import {
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  getAuth,
   User as FirebaseUser,
 } from "firebase/auth";
+import { initializeApp, deleteApp } from "firebase/app";
 import {
   doc,
   setDoc,
   getDoc,
   updateDoc,
 } from "firebase/firestore";
-import { auth, db } from "./firebase";
+import { auth, db, firebaseConfig } from "./firebase";
 
 export type UserRole = "teacher" | "student";
 
@@ -199,5 +201,72 @@ export function clearSession() {
 export function ensureDefaultTeacher() {
   // No longer needed - users register via Firebase
   return true;
+}
+
+/**
+ * Багш танигдаагүй царайгаас шинэ сурагч үүсгэхэд Firebase Auth акаунт хамт үүсгэнэ.
+ * Хоёрдогч Firebase app ашиглах тул одоогийн багшийн session-ийг алдагдуулахгүй.
+ * Буцаах: үүсгэгдсэн uid + оруулсан/үүсгэсэн имэйл, нууц үг.
+ */
+export async function createStudentAccount(params: {
+  name: string;
+  email: string;
+  password: string;
+  classId: string;
+}): Promise<
+  | { success: true; uid: string; email: string; password: string }
+  | { success: false; error: string }
+> {
+  const { name, email, password, classId } = params;
+  const appName = `secondary-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let secondaryApp: ReturnType<typeof initializeApp> | null = null;
+
+  try {
+    secondaryApp = initializeApp(firebaseConfig, appName);
+    const secondaryAuth = getAuth(secondaryApp);
+
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      email,
+      password
+    );
+    const uid = cred.user.uid;
+
+    const userData: User = {
+      id: uid,
+      name,
+      email,
+      role: "student",
+      studentId: uid,
+      classId,
+      createdAt: new Date().toISOString(),
+    };
+    await setDoc(doc(db, USERS_COLLECTION, uid), userData);
+
+    await signOut(secondaryAuth);
+
+    return { success: true, uid, email, password };
+  } catch (error: any) {
+    console.error("createStudentAccount error:", error);
+    let errorMessage = "Сурагчийн акаунт үүсгэхэд алдаа гарлаа";
+    if (error?.code === "auth/email-already-in-use") {
+      errorMessage = "Энэ имэйл аль хэдийн бүртгэлтэй байна";
+    } else if (error?.code === "auth/invalid-email") {
+      errorMessage = "Имэйл форматыг шалгана уу";
+    } else if (error?.code === "auth/weak-password") {
+      errorMessage = "Нууц үг хамгийн багадаа 6 тэмдэгт байх ёстой";
+    } else if (error?.code === "permission-denied") {
+      errorMessage = "Firestore-д хандах эрх байхгүй байна";
+    }
+    return { success: false, error: errorMessage };
+  } finally {
+    if (secondaryApp) {
+      try {
+        await deleteApp(secondaryApp);
+      } catch {
+        /* ignore cleanup errors */
+      }
+    }
+  }
 }
 

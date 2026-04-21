@@ -1,14 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import {
-  Camera,
-  CheckCircle,
-  BookOpen,
-  Save,
-  Users,
-  UserCircle2,
-} from "lucide-react";
+import { Camera, CheckCircle, BookOpen, Save } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -20,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { useAuth } from "@/components/auth-provider";
 import { TeacherAttendanceRecognizer } from "@/components/teacher-attendance-recognizer";
 import {
   getClasses,
@@ -33,6 +27,7 @@ import { savePhoto } from "@/lib/db";
 import type { RecognitionResult } from "@/lib/face-recognition";
 
 export default function AttendancePage() {
+  const { user } = useAuth();
   const [classes, setClasses] = useState<ClassInfo[]>([]);
   const [selectedClassId, setSelectedClassId] = useState("");
   const [classStudents, setClassStudents] = useState<Student[]>([]);
@@ -50,6 +45,14 @@ export default function AttendancePage() {
   useEffect(() => {
     getClasses().then(setClasses);
   }, []);
+
+  // Lock class selection to teacher's assigned class (if any)
+  useEffect(() => {
+    if (!user) return;
+    if (user.role === "teacher" && user.classId) {
+      setSelectedClassId(user.classId);
+    }
+  }, [user]);
 
   useEffect(() => {
     if (selectedClassId) {
@@ -98,7 +101,7 @@ export default function AttendancePage() {
       linkedUnknownStudentIds.length === 0
     ) {
       toast.message(
-        "Анхаар: танигдаагүй нүүрүүд байна. Тэдгээрийг сурагчтай холбоогүй бол ирсэнд орохгүй. Холбосон сурагчдыг «Ирц хадгалах»-д автоматаар нэмнэ."
+        "Танигдаагүй нүүрүүд байна. Тэднийг сурагчтай холбоогүй бол ирсэнд орохгүй."
       );
     }
 
@@ -109,7 +112,7 @@ export default function AttendancePage() {
     }
 
     const today = new Date();
-    addAttendanceRecord({
+    await addAttendanceRecord({
       classId: selectedClassId,
       date: today.toISOString().split("T")[0],
       timestamp: today.toISOString(),
@@ -135,73 +138,40 @@ export default function AttendancePage() {
   };
 
   const selectedClass = classes.find((c) => c.id === selectedClassId);
+  const isTeacherLocked = user?.role === "teacher" && !!user.classId;
 
   return (
-    <div className="flex flex-col gap-6 animate-slide-up">
-      <div className="space-y-1">
-        <h1 className="font-display text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+    <div className="flex flex-col gap-8">
+      <header>
+        <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
           Ирц бүртгэх
         </h1>
-        <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-          Багш эсвэл оюутан хоёр замаар ирц өгч болно — доорх сонголтуудыг уншина уу.
+        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+          Бүлгийн зургийг оруулж, системд танигдаагүй сурагчдыг холбоод «Ирц хадгалах» дарна.
         </p>
-      </div>
+      </header>
 
-      <Card className="border-border/50 bg-gradient-to-br from-card/80 to-card/40 backdrop-blur-xl shadow-sm dark:border-white/5">
-        <CardHeader>
-          <CardTitle className="text-sm font-semibold tracking-wide uppercase text-primary/80">
-            Ирц өгөх хоёр боломж
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="flex gap-4 rounded-2xl border border-border/50 bg-muted/20 p-5 transition-colors hover:bg-muted/40 dark:border-white/[0.04] dark:bg-white/[0.01]">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20">
-              <Users className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="font-semibold text-foreground">1. Багш (энэ хуудас)</p>
-              <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
-                «Царай таних»: файл эсвэл камераар зураг оруулж
-                танина. Танигдаагүй хайрцаг дээр дарж сурагчтай холбох эсвэл
-                шинэ нэр оруулж сургана. Танигдсан нүүр дээр RL үнэлгээ өгч
-                болно. «Ирц хадгалах» ирсэн сурагчдыг бүртгэнэ.
-              </p>
-            </div>
-          </div>
-          <div className="flex gap-4 rounded-2xl border border-border/50 bg-muted/20 p-5 transition-colors hover:bg-muted/40 dark:border-white/[0.04] dark:bg-white/[0.01]">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent ring-1 ring-accent/20">
-              <UserCircle2 className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="font-semibold text-foreground">2. Оюутан (selfie)</p>
-              <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
-                Оюутан «Миний ирц» цэсэнд нэвтэрч, өөрийн нүүрний selfie аван
-                өнөөдрийн ирцийг өөрөө өгнө.
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="border-border/50 bg-gradient-to-br from-card/80 to-card/40 backdrop-blur-xl shadow-sm dark:border-white/5 animate-slide-up" style={{ animationDelay: "100ms", animationFillMode: "both" }}>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 font-display text-xl text-foreground">
-            <BookOpen className="h-5 w-5 text-primary" />
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <BookOpen className="h-4 w-4 text-muted-foreground" />
             Анги сонгох
           </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="flex-1">
-              <Label className="text-foreground text-xs font-semibold uppercase tracking-wider mb-2 block">Ангийн нэр</Label>
+              <Label className="text-sm text-muted-foreground">Ангийн нэр</Label>
               <Select
                 value={selectedClassId}
                 onValueChange={(v) => {
+                  if (isTeacherLocked) return;
                   setSelectedClassId(v);
                   handleReset();
                 }}
+                disabled={isTeacherLocked}
               >
-                <SelectTrigger className="mt-1 bg-background/50 backdrop-blur-sm border-border/50 h-11 transition-colors hover:bg-background/80 focus:ring-primary/30">
+                <SelectTrigger className="mt-1.5">
                   <SelectValue placeholder="Анги сонгоно уу" />
                 </SelectTrigger>
                 <SelectContent>
@@ -212,9 +182,14 @@ export default function AttendancePage() {
                   ))}
                 </SelectContent>
               </Select>
+              {isTeacherLocked && (
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Та зөвхөн өөрийн ангийн ирцийг бүртгэх эрхтэй.
+                </p>
+              )}
             </div>
             {selectedClass && (
-              <div className="text-sm font-medium text-primary/80 bg-primary/10 px-4 py-2.5 rounded-lg mb-[2px]">
+              <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
                 {classStudents.length} бүртгэлтэй сурагч
               </div>
             )}
@@ -223,16 +198,15 @@ export default function AttendancePage() {
       </Card>
 
       {selectedClassId && (
-        <Card className="border-border/50 bg-gradient-to-br from-card/80 to-card/40 backdrop-blur-xl shadow-sm dark:border-white/5 animate-slide-up" style={{ animationDelay: "200ms", animationFillMode: "both" }}>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 font-display text-xl text-foreground">
-              <Camera className="h-5 w-5 text-primary" />
-              Бүлгийн зураг — таних (recognizer)
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base font-semibold">
+              <Camera className="h-4 w-4 text-muted-foreground" />
+              Бүлгийн зураг — таних
             </CardTitle>
-            <p className="text-sm text-muted-foreground leading-relaxed mt-1">
-              Файл эсвэл камераар оруулна. «Таних» дарсны дараа хайрцаг дээр дарж
-              танигдаагүйг бүртгэнэ. Танигдсан дээр «Зөв» / «Буруу» нь RL
-              шалгуурыг сайжруулахад тусална.
+            <p className="text-sm text-muted-foreground">
+              Файлаас эсвэл камераар оруулна. Таньсны дараа танигдаагүй
+              нүүрний хайрцаг дээр дарж сурагчтай холбоно уу.
             </p>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -252,21 +226,19 @@ export default function AttendancePage() {
             />
 
             {results && capturedBlob && (
-              <div className="flex flex-wrap gap-3 border-t border-border/50 pt-5 mt-2 animate-fade-in">
+              <div className="flex flex-wrap gap-3 border-t pt-4">
                 {!saved ? (
-                  <Button onClick={handleSaveAttendance} className="gap-2 h-11 px-6 shadow-md shadow-primary/20 transition-all hover:-translate-y-[1px]">
+                  <Button onClick={handleSaveAttendance} className="gap-2">
                     <Save className="h-4 w-4" />
                     Ирц хадгалах
                   </Button>
                 ) : (
-                  <div className="flex items-center gap-2 rounded-xl bg-success/15 px-5 py-2.5 border border-success/20">
-                    <CheckCircle className="h-5 w-5 text-success" />
-                    <p className="text-sm font-semibold text-success dark:text-success-foreground">
-                      Ирц амжилттай хадгалагдлаа!
-                    </p>
+                  <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/10 px-4 py-2 text-sm text-success">
+                    <CheckCircle className="h-4 w-4" />
+                    Ирц амжилттай хадгалагдлаа
                   </div>
                 )}
-                <Button variant="outline" onClick={handleReset} className="h-11 px-6 border-border/50 bg-background/50 hover:bg-background/80 transition-colors">
+                <Button variant="outline" onClick={handleReset}>
                   Шинэ зураг
                 </Button>
               </div>
@@ -280,7 +252,7 @@ export default function AttendancePage() {
           <CardContent className="flex flex-col items-center gap-2 py-12">
             <Camera className="h-10 w-10 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground">
-              Ирц бүртгэхийн тулд эхлээд анги сонгоно уу
+              Ирц бүртгэхийн тулд эхлээд анги сонгоно уу.
             </p>
           </CardContent>
         </Card>
@@ -288,10 +260,10 @@ export default function AttendancePage() {
 
       {classes.length === 0 && (
         <Card>
-          <CardContent className="flex flex-col items-center gap-2 py-12">
+          <CardContent className="flex flex-col items-center gap-3 py-12">
             <BookOpen className="h-10 w-10 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground">
-              Эхлээд анги болон сурагчдыг бүртгэнэ үү
+              Эхлээд анги болон сурагчдыг бүртгэнэ үү.
             </p>
             <Button variant="outline" size="sm" asChild>
               <a href="/students">Сурагчид руу очих</a>

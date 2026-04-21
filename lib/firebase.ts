@@ -3,7 +3,7 @@ import { getAnalytics, isSupported } from "firebase/analytics";
 import { getFirestore } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 
-const firebaseConfig = {
+export const firebaseConfig = {
     apiKey: "AIzaSyDGlwL7L7CjRGVQi_tG8yXII4syPHUklyk",
     authDomain: "diplom-irts-burtgel-44713.firebaseapp.com",
     projectId: "diplom-irts-burtgel-44713",

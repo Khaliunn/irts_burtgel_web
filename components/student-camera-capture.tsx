@@ -1,151 +1,68 @@
 "use client";
 
 import { useRef, useState, useCallback, useEffect } from "react";
-import { Camera, Loader2, RefreshCw, CheckCircle, X } from "lucide-react";
+import {
+  Camera,
+  Loader2,
+  RefreshCw,
+  Check,
+  X,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  User,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-// ---- Capture angles (4 өнцөг) ----
-const CAPTURE_ANGLES = [
+type AngleIcon = "front" | "left" | "right" | "up";
+
+const CAPTURE_ANGLES: Array<{
+  id: string;
+  label: string;
+  instruction: string;
+  icon: AngleIcon;
+}> = [
   {
     id: "front",
     label: "Урд талаас",
-    instruction: "Камер руу шууд хар",
-    icon: "👤",
+    instruction: "Камер руу шууд харна уу",
+    icon: "front",
   },
   {
     id: "left_profile",
-    label: "Зүүн профайл",
-    instruction: "Толгойгоо зүүн тийш эргүүл",
-    icon: "👈",
+    label: "Зүүн тал",
+    instruction: "Толгойгоо зүүн тийш бага зэрэг эргүүлнэ үү",
+    icon: "left",
   },
   {
     id: "right_profile",
-    label: "Баруун профайл",
-    instruction: "Толгойгоо баруун тийш эргүүл",
-    icon: "👉",
+    label: "Баруун тал",
+    instruction: "Толгойгоо баруун тийш бага зэрэг эргүүлнэ үү",
+    icon: "right",
   },
   {
     id: "looking_up",
-    label: "Дээш харах",
-    instruction: "Толгойгоо бага зэрэг дээш өргө",
-    icon: "👆",
+    label: "Дээш",
+    instruction: "Толгойгоо бага зэрэг дээш өргөнө үү",
+    icon: "up",
   },
 ];
 
-// ---- Face Oval Overlay ----
-function FaceOvalOverlay({
-  instruction,
-  angleIcon,
-}: {
-  instruction: string;
-  angleIcon: string;
-}) {
-  return (
-    <div className="absolute inset-0 pointer-events-none">
-      <svg
-        className="w-full h-full"
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
-      >
-        <defs>
-          <mask id="sc-oval-mask">
-            <rect x="0" y="0" width="100" height="100" fill="white" />
-            <ellipse cx="50" cy="45" rx="22" ry="30" fill="black" />
-          </mask>
-        </defs>
-        <rect
-          x="0"
-          y="0"
-          width="100"
-          height="100"
-          fill="rgba(0,0,0,0.55)"
-          mask="url(#sc-oval-mask)"
-        />
-        <ellipse
-          cx="50"
-          cy="45"
-          rx="22"
-          ry="30"
-          fill="none"
-          stroke="#22c55e"
-          strokeWidth="0.5"
-          strokeDasharray="2,1"
-        />
-      </svg>
-      <div className="absolute bottom-4 left-0 right-0 text-center">
-        <div className="inline-flex items-center gap-2 bg-background/90 backdrop-blur-sm px-4 py-2 rounded-full border shadow-lg">
-          <span className="text-2xl">{angleIcon}</span>
-          <span className="text-sm font-medium text-foreground">
-            {instruction}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
+function AngleIconGlyph({ icon, className }: { icon: AngleIcon; className?: string }) {
+  switch (icon) {
+    case "left":
+      return <ArrowLeft className={className} />;
+    case "right":
+      return <ArrowRight className={className} />;
+    case "up":
+      return <ArrowUp className={className} />;
+    default:
+      return <User className={className} />;
+  }
 }
 
-// ---- Capture Progress ----
-function CaptureProgress({
-  currentStep,
-  completedSteps,
-}: {
-  currentStep: number;
-  completedSteps: number[];
-}) {
-  return (
-    <div className="w-full">
-      <div className="flex items-center justify-between">
-        {CAPTURE_ANGLES.map((angle, index) => {
-          const isCompleted = completedSteps.includes(index);
-          const isCurrent = currentStep === index;
-          return (
-            <div key={angle.id} className="flex flex-col items-center gap-1">
-              <div
-                className={[
-                  "w-9 h-9 rounded-full flex items-center justify-center text-sm font-semibold transition-all duration-300",
-                  isCompleted
-                    ? "bg-green-500 text-white"
-                    : isCurrent
-                    ? "bg-primary text-primary-foreground ring-4 ring-primary/25"
-                    : "bg-muted text-muted-foreground",
-                ].join(" ")}
-              >
-                {isCompleted ? (
-                  <CheckCircle className="w-4 h-4" />
-                ) : (
-                  index + 1
-                )}
-              </div>
-              <span
-                className={[
-                  "text-[10px] font-medium text-center max-w-[60px] leading-tight",
-                  isCurrent ? "text-primary" : "text-muted-foreground",
-                ].join(" ")}
-              >
-                {angle.label}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      {/* Progress bar */}
-      <div className="relative mt-3 h-1 bg-muted rounded-full">
-        <div
-          className="absolute top-0 left-0 h-1 bg-green-500 rounded-full transition-all duration-500"
-          style={{
-            width: `${(completedSteps.length / CAPTURE_ANGLES.length) * 100}%`,
-          }}
-        />
-      </div>
-    </div>
-  );
-}
-
-// ---- Main Component ----
 export interface StudentCameraCaptureProps {
-  /** 4 өнцгийн бүх зургийг авсны дараа дуудагдана */
   onComplete: (blobs: Blob[]) => void;
-  /** Цуцлах үед (хаалтын товчид) дуудагдана */
   onCancel?: () => void;
 }
 
@@ -155,35 +72,59 @@ export function StudentCameraCapture({
 }: StudentCameraCaptureProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const [streaming, setStreaming] = useState(false);
-  const [hasPermission, setHasPermission] = useState<boolean | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState(0);
   const [completedSteps, setCompletedSteps] = useState<number[]>([]);
   const [capturedBlobs, setCapturedBlobs] = useState<Blob[]>([]);
   const [isCapturing, setIsCapturing] = useState(false);
   const [flashAnim, setFlashAnim] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
 
   const stopCamera = useCallback(() => {
-    if (videoRef.current?.srcObject) {
-      (videoRef.current.srcObject as MediaStream)
-        .getTracks()
-        .forEach((t) => t.stop());
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
     setStreaming(false);
   }, []);
 
+  const attachStream = useCallback(async (stream: MediaStream) => {
+    // Хэрэв video элемент хараахан render-лөгдөөгүй бол дараагийн frame-д дахин оролдно
+    const tryAttach = async (): Promise<boolean> => {
+      const video = videoRef.current;
+      if (!video) return false;
+      video.srcObject = stream;
+      try {
+        await video.play();
+      } catch (err) {
+        console.warn("video.play() failed", err);
+      }
+      return true;
+    };
+
+    if (await tryAttach()) return;
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    if (await tryAttach()) return;
+    // эцсийн оролдлого
+    await new Promise<void>((r) => setTimeout(r, 100));
+    await tryAttach();
+  }, []);
+
   const startCamera = useCallback(async () => {
+    setError(null);
+    setStarting(true);
     try {
-      setError(null);
-      setStarting(true);
       if (!navigator?.mediaDevices?.getUserMedia) {
-        setHasPermission(false);
+        setPermissionDenied(true);
         setError(
-          "Энэ төхөөрөмж/хөтөч камер дэмжихгүй байна. Өөр төхөөрөмж эсвэл Chrome ашиглана уу."
+          "Таны хөтөч камер дэмжихгүй байна. Chrome/Edge ашиглана уу."
         );
         return;
       }
@@ -194,82 +135,73 @@ export function StudentCameraCapture({
           width: { ideal: 720 },
           height: { ideal: 960 },
         },
+        audio: false,
       };
 
-      // Some browsers hang on getUserMedia; use Promise.race timeout (without mutating constraints).
       let timedOut = false;
-      const timeoutMs = 12000;
       const stream = await Promise.race([
         navigator.mediaDevices.getUserMedia(constraints),
         new Promise<never>((_, reject) =>
           window.setTimeout(() => {
             timedOut = true;
             reject(new Error("CAMERA_TIMEOUT"));
-          }, timeoutMs)
+          }, 12000)
         ),
       ]);
 
-      // If the getUserMedia resolves after we timed out, stop tracks immediately.
       if (timedOut) {
         (stream as MediaStream).getTracks().forEach((t) => t.stop());
         throw new Error("CAMERA_TIMEOUT");
       }
 
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        try {
-          await videoRef.current.play();
-        } catch (playErr) {
-          console.warn("Video play() failed:", playErr);
-          // Keep stream; user can still capture if video renders.
-        }
-        setStreaming(true);
-        setHasPermission(true);
-      }
+      streamRef.current = stream;
+      setStreaming(true);
+      // videoRef attach нь render-ийн дараа. tryAttach хэд хэдэн удаа оролдоно.
+      await attachStream(stream);
     } catch (e) {
-      setHasPermission(false);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const name = (e as any)?.name as string | undefined;
-      const msg = (e as any)?.message as string | undefined;
+      const name = (e as { name?: string } | null)?.name;
+      const msg = (e as { message?: string } | null)?.message;
+      setPermissionDenied(true);
       setError(
         msg === "CAMERA_TIMEOUT"
-          ? "Камер асаах хугацаа хэтэрлээ. «Камер асаах»-ыг дахин дарна уу."
+          ? "Камер асаах хугацаа хэтэрлээ. Дахин оролдоно уу."
           : name === "NotAllowedError"
-            ? "Камерын зөвшөөрөл татгалзагдсан байна. Browser settings дээр Camera-г Allow болгоно уу."
+            ? "Камерын зөвшөөрөл татгалзагдсан. Хөтчийн тохиргоонд Camera-г Allow болгоно уу."
             : name === "NotFoundError"
-              ? "Камер олдсонгүй. Төхөөрөмж дээр камер байгаа эсэхээ шалгана уу."
+              ? "Камер олдсонгүй. Төхөөрөмж дээрээ камер байгаа эсэхийг шалгана уу."
               : name === "NotReadableError"
-                ? "Камер өөр апп дээр ашиглагдаж байна. Zoom/Teams зэрэг ашиглаж байгаа апп-аа хаагаад дахин оролдоно уу."
-                : "Камерт хандах боломжгүй байна. Камерын зөвшөөрөл/төхөөрөмжөө шалгана уу."
+                ? "Камер өөр апп дээр ажиллаж байна. Zoom/Meet/Teams-ийг хаагаад дахин оролдоно уу."
+                : "Камерт хандаж чадсангүй. Зөвшөөрөл болон төхөөрөмжөө шалгана уу."
       );
     } finally {
       setStarting(false);
     }
-  }, []);
+  }, [attachStream]);
 
-  // Камерийг user gesture (товч) дээр асаана. Unmount үед зогсооно.
+  // Unmount дээр камер унтраана
   useEffect(() => stopCamera, [stopCamera]);
 
   const takePhoto = useCallback(() => {
     if (!videoRef.current || !canvasRef.current || isCapturing) return;
+    const video = videoRef.current;
+    if (!video.videoWidth) return;
+
     setIsCapturing(true);
 
-    const video = videoRef.current;
     const canvas = canvasRef.current;
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext("2d")!;
 
-    // Mirror effect хадгалах (selfie camera)
+    // Mirror (selfie preview-тэй ижил харагдахаар)
     ctx.save();
     ctx.translate(canvas.width, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(video, 0, 0);
     ctx.restore();
 
-    // Flash animation
     setFlashAnim(true);
-    setTimeout(() => setFlashAnim(false), 300);
+    window.setTimeout(() => setFlashAnim(false), 200);
 
     canvas.toBlob(
       (blob) => {
@@ -277,22 +209,18 @@ export function StudentCameraCapture({
           setIsCapturing(false);
           return;
         }
-
-        const newBlobs = [...capturedBlobs, blob];
-        const newCompleted = [...completedSteps, currentStep];
-
-        setCapturedBlobs(newBlobs);
-        setCompletedSteps(newCompleted);
+        const nextBlobs = [...capturedBlobs, blob];
+        const nextCompleted = [...completedSteps, currentStep];
+        setCapturedBlobs(nextBlobs);
+        setCompletedSteps(nextCompleted);
 
         if (currentStep < CAPTURE_ANGLES.length - 1) {
-          // Дараагийн алхам
           setCurrentStep(currentStep + 1);
           setIsCapturing(false);
         } else {
-          // Бүгд дууслаа → камер зогсоож callback дуудна
           stopCamera();
           setIsCapturing(false);
-          onComplete(newBlobs);
+          onComplete(nextBlobs);
         }
       },
       "image/jpeg",
@@ -308,144 +236,208 @@ export function StudentCameraCapture({
   ]);
 
   const handleRestart = useCallback(() => {
+    setPermissionDenied(false);
+    setError(null);
     setCurrentStep(0);
     setCompletedSteps([]);
     setCapturedBlobs([]);
-    setError(null);
-    startCamera();
+    void startCamera();
   }, [startCamera]);
 
-  // Камер асаагаагүй үед (эсвэл эхлүүлэх гэж байгаа үед)
-  if (!streaming && hasPermission !== false) {
-    return (
-      <div className="flex flex-col items-center justify-center py-10 gap-3">
-        {starting ? (
-          <>
-            <Loader2 className="w-8 h-8 animate-spin text-primary" />
-            <p className="text-sm text-muted-foreground">
-              Камер асааж байна...
-            </p>
-          </>
-        ) : (
-          <>
-            <Camera className="w-12 h-12 text-muted-foreground" />
-            <p className="font-semibold text-foreground">Камер асаах</p>
-            <p className="text-sm text-muted-foreground max-w-xs text-center">
-              Камерын зөвшөөрөл асуувал “Allow” гэж зөвшөөрнө үү.
-            </p>
-            <Button onClick={startCamera} className="gap-2">
-              <Camera className="w-4 h-4" />
-              Камер асаах
-            </Button>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  // Зөвшөөрөл татгалзсан
-  if (hasPermission === false) {
-    return (
-      <div className="flex flex-col items-center justify-center py-10 text-center gap-3">
-        <Camera className="w-12 h-12 text-muted-foreground" />
-        <p className="font-semibold text-foreground">
-          Камерын хандалт шаардлагатай
-        </p>
-        <p className="text-sm text-muted-foreground max-w-xs">
-          {error ||
-            "Өгөгдлийн санд нүүр царайн зураг авахын тулд камерын хандалтыг зөвшөөрнө үү."}
-        </p>
-        <Button onClick={handleRestart} variant="outline" className="gap-2">
-          <RefreshCw className="w-4 h-4" />
-          Дахин оролдох
-        </Button>
-      </div>
-    );
-  }
-
   const currentAngle = CAPTURE_ANGLES[currentStep];
+  const progressPct =
+    (completedSteps.length / CAPTURE_ANGLES.length) * 100;
 
   return (
-    <div className="flex flex-col items-center gap-5 w-full">
-      {/* Canvas (hidden) */}
+    <div className="flex w-full flex-col items-center gap-5">
+      {/* Canvas үргэлж DOM-д (нуугдмал) */}
       <canvas ref={canvasRef} className="hidden" />
 
-      {/* Progress */}
-      <CaptureProgress
-        currentStep={currentStep}
-        completedSteps={completedSteps}
-      />
-
-      {/* Camera view */}
-      <div className="relative w-full max-w-sm aspect-[3/4] rounded-2xl overflow-hidden bg-black shadow-xl">
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          className="w-full h-full object-cover"
-          style={{ transform: "scaleX(-1)" }}
-        />
-
-        {/* Face oval overlay */}
-        <FaceOvalOverlay
-          instruction={currentAngle.instruction}
-          angleIcon={currentAngle.icon}
-        />
-
-        {/* Flash effect */}
-        {flashAnim && (
-          <div className="absolute inset-0 bg-white/60 pointer-events-none rounded-2xl" />
-        )}
-      </div>
-
-      {/* Error */}
-      {error && (
-        <p className="text-sm text-destructive bg-destructive/10 px-4 py-2 rounded-lg">
-          {error}
-        </p>
+      {/* Permission татгалзсан төлөв */}
+      {permissionDenied && !streaming && (
+        <div className="w-full max-w-md rounded-xl border bg-card p-6 text-center">
+          <Camera className="mx-auto h-10 w-10 text-muted-foreground" />
+          <p className="mt-3 font-medium text-foreground">
+            Камерт холбогдож чадсангүй
+          </p>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            {error ?? "Камерын зөвшөөрлөө шалгаад дахин оролдоно уу."}
+          </p>
+          <Button
+            onClick={handleRestart}
+            variant="outline"
+            className="mt-4 gap-2"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Дахин оролдох
+          </Button>
+        </div>
       )}
 
-      {/* Capture button */}
-      <Button
-        onClick={takePhoto}
-        disabled={isCapturing || !streaming}
-        size="lg"
-        className="w-full max-w-sm h-14 text-base font-semibold gap-2"
-      >
-        {isCapturing ? (
-          <>
-            <Loader2 className="w-5 h-5 animate-spin" />
-            Зураг авч байна...
-          </>
-        ) : (
-          <>
-            <Camera className="w-5 h-5" />
-            {currentAngle.label} авах
-          </>
-        )}
-      </Button>
-
-      {/* Step counter */}
-      <div className="flex items-center justify-between w-full max-w-sm">
-        <p className="text-xs text-muted-foreground">
-          Алхам {currentStep + 1} / {CAPTURE_ANGLES.length}
-        </p>
-        {onCancel && (
+      {/* Эхлэх товч (камер асаахын өмнө) */}
+      {!streaming && !permissionDenied && (
+        <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl border bg-card p-6 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+            <Camera className="h-7 w-7 text-muted-foreground" />
+          </div>
+          <div>
+            <p className="font-medium text-foreground">Камераа бэлдэе</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Доорх товчийг дарахад хөтөч зөвшөөрөл асуух бөгөөд та «Allow»
+              гэж хариулна уу.
+            </p>
+          </div>
           <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              stopCamera();
-              onCancel();
-            }}
-            className="gap-1 text-xs text-muted-foreground h-7 px-2"
+            onClick={() => void startCamera()}
+            disabled={starting}
+            size="lg"
+            className="gap-2"
           >
-            <X className="w-3 h-3" />
-            Цуцлах
+            {starting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Камер асааж байна…
+              </>
+            ) : (
+              <>
+                <Camera className="h-4 w-4" />
+                Камер асаах
+              </>
+            )}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Камер асаалттай үе */}
+      {streaming && (
+        <>
+          {/* Алхмын удирдамж */}
+          <div className="w-full max-w-md">
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-medium text-foreground">
+                {currentAngle.label}
+              </span>
+              <span className="text-muted-foreground">
+                {currentStep + 1} / {CAPTURE_ANGLES.length}
+              </span>
+            </div>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              {currentAngle.instruction}
+            </p>
+            <div className="mt-3 h-1 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full bg-primary transition-all duration-500"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <div className="mt-2 flex gap-1.5">
+              {CAPTURE_ANGLES.map((a, i) => {
+                const done = completedSteps.includes(i);
+                const active = currentStep === i;
+                return (
+                  <div
+                    key={a.id}
+                    className={`flex flex-1 items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors ${
+                      done
+                        ? "border-success/40 bg-success/5 text-success"
+                        : active
+                          ? "border-primary/40 bg-primary/5 text-primary"
+                          : "border-transparent text-muted-foreground"
+                    }`}
+                  >
+                    {done ? (
+                      <Check className="h-3 w-3 shrink-0" />
+                    ) : (
+                      <AngleIconGlyph
+                        icon={a.icon}
+                        className="h-3 w-3 shrink-0"
+                      />
+                    )}
+                    <span className="truncate">{a.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Камерын preview */}
+          <div className="relative w-full max-w-md overflow-hidden rounded-xl border bg-black">
+            <div className="aspect-[3/4] w-full">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="h-full w-full object-cover"
+                style={{ transform: "scaleX(-1)" }}
+              />
+            </div>
+
+            {/* Нүүрний зөөлөн зааварчилга */}
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="relative h-[70%] aspect-[3/4]">
+                <div className="absolute inset-0 rounded-[50%] border border-white/40" />
+              </div>
+            </div>
+
+            {/* Flash animation */}
+            {flashAnim && (
+              <div className="pointer-events-none absolute inset-0 bg-white/70 transition-opacity" />
+            )}
+
+            {/* Алхмын удирдамж (нүүрний зураг дээр) */}
+            <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2">
+              <div className="flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5 text-xs text-white backdrop-blur">
+                <AngleIconGlyph
+                  icon={currentAngle.icon}
+                  className="h-3.5 w-3.5"
+                />
+                <span>{currentAngle.instruction}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Алдааны мэдэгдэл */}
+          {error && (
+            <p className="text-sm text-destructive">{error}</p>
+          )}
+
+          {/* Зураг авах */}
+          <div className="flex w-full max-w-md flex-col gap-2.5">
+            <Button
+              onClick={takePhoto}
+              disabled={isCapturing}
+              size="lg"
+              className="h-12 gap-2 text-base"
+            >
+              {isCapturing ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  Авч байна…
+                </>
+              ) : (
+                <>
+                  <Camera className="h-5 w-5" />
+                  Зураг авах
+                </>
+              )}
+            </Button>
+            {onCancel && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  stopCamera();
+                  onCancel();
+                }}
+                className="gap-1.5 text-sm text-muted-foreground"
+              >
+                <X className="h-4 w-4" />
+                Буцах
+              </Button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   GraduationCap,
   AlertCircle,
   RefreshCw,
+  Camera,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,8 +21,11 @@ import {
   getStudentById,
   getStudents,
   addPhotoKeyToStudent,
+  upsertStudentMinimal,
+  ensureStudentInClass,
   type Student,
 } from "@/lib/storage";
+import { updateUserStudentLink } from "@/lib/auth";
 import { savePhoto, getPhotoURL } from "@/lib/db";
 import {
   checkFaceCoreHealth,
@@ -60,6 +64,21 @@ export default function MyDatasetPage() {
             all.find(
               (s) => s.name.toLowerCase() === user.name.toLowerCase()
             ) ?? null;
+        }
+
+        // 3. Олдохгүй, ангитай сурагч бол автоматаар бүртгэл үүсгэнэ
+        if (!student && user.role === "student" && user.classId) {
+          const newStudentId = user.studentId || user.id;
+          await upsertStudentMinimal(newStudentId, user.name, user.classId);
+          await ensureStudentInClass(user.classId, newStudentId);
+          if (!user.studentId) {
+            try {
+              await updateUserStudentLink(user.id, newStudentId);
+            } catch {
+              // non-fatal
+            }
+          }
+          student = await getStudentById(newStudentId);
         }
 
         if (cancelled) return;
@@ -148,31 +167,42 @@ export default function MyDatasetPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 max-w-2xl mx-auto">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">
-          Нүүр царай бүртгэх
+    <div className="mx-auto flex max-w-2xl flex-col gap-6">
+      <header>
+        <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+          Миний зураг
         </h1>
-        <p className="text-sm text-muted-foreground">
-          Ирц автоматаар бүртгэгдэхийн тулд нүүрний зургаа бүртгүүлнэ үү
+        <p className="mt-2 text-sm text-muted-foreground">
+          Нүүрний зургаа өгсний дараа ирц автоматаар бүртгэгдэнэ.
         </p>
-      </div>
+      </header>
 
-      {/* Сурагч холбогдоогүй */}
+      {/* Сурагч холбогдоогүй — анги сонгоогүй бол шилжүүлнэ */}
       {!linkedStudent && (
         <Card className="border-warning/30 bg-warning/5">
           <CardContent className="py-5">
             <div className="flex items-start gap-3">
               <AlertCircle className="h-5 w-5 text-warning mt-0.5 shrink-0" />
-              <div>
+              <div className="flex-1">
                 <p className="text-sm font-medium text-foreground">
-                  Таны бүртгэл сурагчийн жагсаалтаас олдсонгүй
+                  {user.classId
+                    ? "Бүртгэл үүсгэж байна…"
+                    : "Эхлээд анги сонгоно уу"}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Эхлээд багш таныг системд бүртгэсэн байх ёстой. Багштайгаа
-                  холбогдоно уу.
+                  {user.classId
+                    ? "Түр хүлээгээд дахин ачаална уу."
+                    : "Нүүрний зургаа бүртгэхийн тулд эхлээд өөрийн ангийг сонгох шаардлагатай."}
                 </p>
+                {!user.classId && (
+                  <Button
+                    asChild
+                    size="sm"
+                    className="mt-3 gap-1.5"
+                  >
+                    <a href="/select-class">Анги сонгох руу очих</a>
+                  </Button>
+                )}
               </div>
             </div>
           </CardContent>
@@ -254,46 +284,53 @@ export default function MyDatasetPage() {
         <>
           {/* Idle — эхлэх */}
           {pageState === "idle" && (
-            <Card className="border-primary/20 bg-primary/[0.03]">
-              <CardHeader>
-                <CardTitle className="text-foreground flex items-center gap-2">
-                  <ScanFace className="h-5 w-5 text-primary" />
-                  Нүүр царай бүртгэх
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base font-semibold">
+                  {linkedStudent.photoKeys?.length > 0
+                    ? "Нэмэлт зураг оруулах"
+                    : "Зургаа оруулцгаая"}
                 </CardTitle>
                 <p className="text-sm text-muted-foreground">
-                  4 өнцгөөс зураг авснаар систем таныг илүү нарийн таних
-                  болно. Камерын өмнө тав тухтай суугаад эхлэх товч дарна уу.
+                  Дөрвөн өнцгөөс зураг авснаар таны нүүрийг илүү найдвартай
+                  таньдаг болно. Нэг алхам бүр хэдхэн секунд.
                 </p>
               </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                {/* Алхамуудын тайлбар */}
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {[
-                    { icon: "👤", label: "Урд талаас" },
-                    { icon: "👈", label: "Зүүн тийш" },
-                    { icon: "👉", label: "Баруун тийш" },
-                    { icon: "👆", label: "Дээш харах" },
-                  ].map((step) => (
-                    <div
-                      key={step.label}
-                      className="flex flex-col items-center gap-1.5 rounded-lg border bg-background p-3"
-                    >
-                      <span className="text-2xl">{step.icon}</span>
-                      <span className="text-xs font-medium text-muted-foreground text-center">
-                        {step.label}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+              <CardContent className="space-y-4">
+                <ol className="space-y-2 text-sm">
+                  <li className="flex items-start gap-3">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
+                      1
+                    </span>
+                    <span>Камер руу шууд харж зогсоно.</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
+                      2
+                    </span>
+                    <span>
+                      Толгойгоо зүүн, баруун, дээш тийш бага зэрэг эргүүлж
+                      тус бүрд нэг зураг авна.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
+                      3
+                    </span>
+                    <span>
+                      Бүрэн дуусмагц зургууд автоматаар системд нэмэгдэнэ.
+                    </span>
+                  </li>
+                </ol>
                 <Button
                   onClick={() => setPageState("capturing")}
                   size="lg"
-                  className="gap-2 w-full"
+                  className="w-full gap-2"
                 >
-                  <ScanFace className="h-5 w-5" />
+                  <Camera className="h-4 w-4" />
                   {linkedStudent.photoKeys?.length > 0
                     ? "Нэмэлт зураг авах"
-                    : "Бүртгэл эхлэх"}
+                    : "Эхлэх"}
                 </Button>
               </CardContent>
             </Card>
@@ -302,12 +339,13 @@ export default function MyDatasetPage() {
           {/* Capturing */}
           {pageState === "capturing" && (
             <Card>
-              <CardHeader>
-                <CardTitle className="text-foreground">
-                  Нүүрний зураг авах
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base font-semibold">
+                  Зургаа авна уу
                 </CardTitle>
                 <p className="text-sm text-muted-foreground">
-                  Камер руу харж, доорх товчийг дарна уу. 4 алхам байна.
+                  Камерын өмнө тав тухтай суугаад заасан чиглэлийн дагуу
+                  толгойгоо эргүүлээрэй.
                 </p>
               </CardHeader>
               <CardContent>
@@ -322,18 +360,12 @@ export default function MyDatasetPage() {
           {/* Processing */}
           {pageState === "processing" && (
             <Card>
-              <CardContent className="flex flex-col items-center gap-4 py-16">
-                <div className="relative">
-                  <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
-                    <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                  </div>
-                </div>
+              <CardContent className="flex flex-col items-center gap-3 py-14">
+                <Loader2 className="h-7 w-7 animate-spin text-muted-foreground" />
                 <div className="text-center">
-                  <p className="font-semibold text-foreground">
-                    Зургийг бүртгэж байна...
-                  </p>
+                  <p className="font-medium">Зургуудыг бүртгэж байна</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Нүүр таних загварт нэмж байна. Түр хүлээнэ үү.
+                    Түр хүлээнэ үү, нүүр таних загварт нэмж байна.
                   </p>
                 </div>
               </CardContent>
@@ -342,28 +374,26 @@ export default function MyDatasetPage() {
 
           {/* Done */}
           {pageState === "done" && (
-            <Card className="border-success/30 bg-success/5">
-              <CardContent className="flex flex-col items-center gap-5 py-12">
-                <div className="h-16 w-16 rounded-full bg-success/15 flex items-center justify-center">
-                  <CheckCircle className="h-9 w-9 text-success" />
+            <Card>
+              <CardContent className="flex flex-col items-center gap-4 py-12">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-success/10">
+                  <CheckCircle className="h-6 w-6 text-success" />
                 </div>
-                <div className="text-center">
-                  <p className="text-lg font-bold text-foreground">
-                    Амжилттай бүртгэгдлээ!
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground max-w-xs">
-                    Таны нүүрний зураг системд бүртгэгдлээ. Цаашид ирцийн
-                    бүртгэлд автоматаар таньж тэмдэглэнэ.
+                <div className="max-w-sm text-center">
+                  <p className="font-medium">Баярлалаа!</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Зургууд амжилттай хадгалагдлаа. Одооноос хойш ирц
+                    автоматаар таныг тэмдэглэж байх болно.
                   </p>
                 </div>
-                <div className="flex flex-col sm:flex-row gap-2 w-full max-w-xs">
+                <div className="flex w-full max-w-xs flex-col gap-2 sm:flex-row">
                   <Button
                     onClick={handleRetake}
                     variant="outline"
-                    className="gap-2 flex-1"
+                    className="flex-1 gap-2"
                   >
                     <ImagePlus className="h-4 w-4" />
-                    Нэмэлт зураг авах
+                    Дахин нэмэх
                   </Button>
                   <Button
                     onClick={() => setPageState("idle")}

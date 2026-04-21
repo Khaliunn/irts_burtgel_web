@@ -57,6 +57,7 @@ import {
   addStudent,
   deleteStudent,
   addPhotoKeyToStudent,
+  renameStudent,
   type ClassInfo,
   type Student,
 } from "@/lib/storage";
@@ -94,6 +95,11 @@ export default function StudentsPage() {
   const [fineTuneStudentId, setFineTuneStudentId] = useState<string | null>(
     null
   );
+
+  // Rename a student
+  const [renameStudentId, setRenameStudentId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameSaving, setRenameSaving] = useState(false);
 
   const refreshClasses = useCallback(async () => {
     const allClasses = await getClasses();
@@ -245,6 +251,28 @@ export default function StudentsPage() {
       console.error(error);
     } finally {
       setProcessing(false);
+    }
+  };
+
+  const handleRenameStudent = async () => {
+    if (!renameStudentId) return;
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      toast.error("Нэр хоосон байж болохгүй");
+      return;
+    }
+    setRenameSaving(true);
+    try {
+      await renameStudent(renameStudentId, trimmed);
+      setRenameStudentId(null);
+      setRenameValue("");
+      await refreshStudents();
+      toast.success(`Нэр "${trimmed}" болж шинэчлэгдлээ`);
+    } catch (error) {
+      console.error(error);
+      toast.error("Нэр шинэчлэхэд алдаа гарлаа");
+    } finally {
+      setRenameSaving(false);
     }
   };
 
@@ -508,7 +536,71 @@ export default function StudentsPage() {
                           {(student.photoKeys?.length ?? 0)} зураг
                         </Badge>
                       </div>
-                      <div className="mt-2 flex gap-1">
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        <Dialog
+                          open={renameStudentId === student.id}
+                          onOpenChange={(open) => {
+                            if (open) {
+                              setRenameStudentId(student.id);
+                              setRenameValue(student.name);
+                            } else {
+                              setRenameStudentId(null);
+                              setRenameValue("");
+                            }
+                          }}
+                        >
+                          <DialogTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 gap-1 px-2 text-xs"
+                            >
+                              <Edit2 className="h-3 w-3" />
+                              Нэр засах
+                            </Button>
+                          </DialogTrigger>
+                          <DialogContent>
+                            <DialogHeader>
+                              <DialogTitle className="text-foreground">
+                                Сурагчийн нэр засах
+                              </DialogTitle>
+                            </DialogHeader>
+                            <div className="flex flex-col gap-2">
+                              <Label htmlFor={`rename-${student.id}`}>
+                                Шинэ нэр
+                              </Label>
+                              <Input
+                                id={`rename-${student.id}`}
+                                value={renameValue}
+                                onChange={(e) => setRenameValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && renameValue.trim()) {
+                                    void handleRenameStudent();
+                                  }
+                                }}
+                                autoFocus
+                              />
+                              <p className="text-xs text-muted-foreground">
+                                Нэр зөвхөн харагдах бичлэгт нөлөөлнө — AI
+                                загварт сурсан царай хэвээрээ байна.
+                              </p>
+                            </div>
+                            <DialogFooter>
+                              <DialogClose asChild>
+                                <Button variant="outline">Болих</Button>
+                              </DialogClose>
+                              <Button
+                                onClick={() => void handleRenameStudent()}
+                                disabled={renameSaving || !renameValue.trim()}
+                              >
+                                {renameSaving ? (
+                                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                                ) : null}
+                                Хадгалах
+                              </Button>
+                            </DialogFooter>
+                          </DialogContent>
+                        </Dialog>
                         {!isTeacherReadOnly && (
                           <>
                             <Dialog
